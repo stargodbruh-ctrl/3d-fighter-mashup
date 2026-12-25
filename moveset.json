@@ -1,0 +1,50 @@
+{
+  "character": "Kazuya_Sample",
+  "moves": [
+    {
+      "id": "jab_1",
+      "name": "Left Jab",
+      "notation": "1",
+      "hitLevel": "High",
+      "startup": 10,
+      "active": 2,
+      "recovery": 17,
+      "damage": 5,
+      "onBlock": 1,
+      "onHit": 8,
+      "knockbackX": 0.15,
+      "launchY": 0.0,
+      "hitbox": { "w": 0.8, "h": 0.4, "d": 0.5, "offsetX": 0.9, "offsetY": 0.45 }
+    },
+    {
+      "id": "df_2",
+      "name": "Demon Gut Punch (Launcher)",
+      "notation": "df+2",
+      "hitLevel": "Mid",
+      "startup": 14,
+      "active": 3,
+      "recovery": 26,
+      "damage": 17,
+      "onBlock": -12,
+      "onHit": 35,
+      "knockbackX": 0.25,
+      "launchY": 0.22,
+      "hitbox": { "w": 0.9, "h": 0.6, "d": 0.6, "offsetX": 0.95, "offsetY": 0.1 }
+    },
+    {
+      "id": "db_4",
+      "name": "Stature Smash",
+      "notation": "db+4",
+      "hitLevel": "Low",
+      "startup": 20,
+      "active": 3,
+      "recovery": 23,
+      "damage": 18,
+      "onBlock": -12,
+      "onHit": 4,
+      "knockbackX": 0.2,
+      "launchY": 0.0,
+      "hitbox": { "w": 1.0, "h": 0.35, "d": 0.6, "offsetX": 1.0, "offsetY": -0.65 }
+    }
+  ]
+}
