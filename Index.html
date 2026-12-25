@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>3D MUGEN State Machine Demo</title>
+<style>
+  body { margin: 0; overflow: hidden; background: #111; font-family: monospace; color: #fff; }
+  #hud { position: absolute; top: 12px; left: 12px; background: rgba(0,0,0,0.7); padding: 10px; border: 1px solid #444; pointer-events: none; }
+  #controls { position: absolute; bottom: 20px; width: 100%; display: flex; justify-content: center; gap: 12px; }
+  button { padding: 16px 20px; font-size: 16px; font-weight: bold; background: #e63946; color: white; border: none; border-radius: 8px; touch-action: manipulation; }
+  button:active { background: #a8202b; }
+</style>
+</head>
+<body>
+<div id="hud">
+  <div><b>MUGEN -> 3D STATE TRANSLATOR</b></div>
+  <div id="state-text">Statedef: 0 (Stand)</div>
+  <div id="frame-text">Frame: 0 | Hitbox: OFF</div>
+  <div id="hp-text">Dummy HP: 1000</div>
+</div>
+<div id="controls">
+  <button onpointerdown="move(-0.15)" onpointerup="move(0)">◀ BACK</button>
+  <button onpointerdown="move(0.15)" onpointerup="move(0)">FWD ▶</button>
+  <button onclick="changeState(200)">JAB [State 200]</button>
+  <button onclick="changeState(1000)">FIREBALL [State 1000]</button>
+</div>
+
+<script src="https://cloudflare.com"></script>
+<script>
+  // 1. MUGEN-STYLE STATE DEFINITIONS (60 FPS Frame Data)
+  const MUGEN_STATES = {
+    0:    { name: "0 (Stand)", totalFrames: 60, activeStart: -1, activeEnd: -1, damage: 0 },
+    200:  { name: "200 (Stand Light Punch)", totalFrames: 18, activeStart: 4, activeEnd: 8, damage: 45 },
+    1000: { name: "1000 (Hadouken Special)", totalFrames: 36, activeStart: 12, activeEnd: 14, damage: 90, spawnsProjectile: true }
+  };
+
+  let currentState = 0, stateFrame = 0, moveVel = 0, dummyHP = 1000, hitRegistered = false;
+  const projectiles = [];
+
+  // 2. THREE.JS 3D STAGE & CHARACTER SETUP
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x1a1a2e);
+  const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 100);
+  camera.position.set(0, 2.2, 7.5);
+
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  document.body.appendChild(renderer.domElement);
+
+  const light = new THREE.DirectionalLight(0xffffff, 1.2);
+  light.position.set(3, 8, 5);
+  scene.add(light, new THREE.AmbientLight(0x404040));
+
+  // Floor Grid (2.5D Fighting Plane)
+  const grid = new THREE.GridHelper(20, 20, 0x444466, 0x222233);
+  scene.add(grid);
+
+  // Player 1 (3D Fighter + Arm Bone + Red Clsn1 Attack Hitbox)
+  const p1 = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.8, 0.8), new THREE.MeshStandardMaterial({ color: 0x3a86ff }));
+  p1.position.set(-1.8, 0.9, 0);
+  scene.add(p1);
+
+  const arm = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.25, 0.25), new THREE.MeshStandardMaterial({ color: 0xffbe0b }));
+  arm.position.set(0.5, 0.3, 0);
+  p1.add(arm);
+
+  // 3D Equivalent of MUGEN Clsn1 (Attack Hitbox)
+  const clsn1Box = new THREE.Mesh(
+    new THREE.BoxGeometry(0.8, 0.5, 0.6),
+    new THREE.MeshBasicMaterial({ color: 0xff0000, wireframe: true, visible: false })
+  );
+  clsn1Box.position.set(0.9, 0.3, 0);
+  p1.add(clsn1Box);
+
+  // Training Dummy (3D Hurtbox / Clsn2)
+  const dummy = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.8, 0.8), new THREE.MeshStandardMaterial({ color: 0x8338ec }));
+  dummy.position.set(1.5, 0.9, 0);
+  scene.add(dummy);
+
+  function move(v) { if (currentState === 0) moveVel = v; }
+
+  function changeState(newState) {
+    if (currentState !== 0) return; // Prevent cancel unless idle
+    currentState = newState;
+    stateFrame = 0;
+    hitRegistered = false;
+    moveVel = 0;
+  }
+
+  // 3. FIXED 60 FPS MUGEN TICK LOOP
+  setInterval(() => {
+    const state = MUGEN_STATES[currentState];
+    stateFrame++;
+
+    // Movement on X-axis (2.5D Plane)
+    if (currentState === 0) p1.position.x = Math.max(-4, Math.min(4, p1.position.x + moveVel));
+
+    // Check Active Hitbox Window (Clsn1)
+    const isHitboxActive = stateFrame >= state.activeStart && stateFrame <= state.activeEnd;
+    clsn1Box.material.visible = isHitboxActive;
+    arm.position.x = isHitboxActive ? 0.85 : 0.45;
+
+    // Spawn 3D Projectile on exact MUGEN frame
+    if (state.spawnsProjectile && stateFrame === state.activeStart) {
+      const orb = new THREE.Mesh(new THREE.SphereGeometry(0.35), new THREE.MeshBasicMaterial({ color: 0x00f5d4 }));
+      orb.position.set(p1.position.x + 1, 1.2, 0);
+      scene.add(orb);
+      projectiles.push(orb);
+    }
+
+    // 3D Hitbox Collision Check
+    if (isHitboxActive && !hitRegistered && Math.abs((p1.position.x + 0.9) - dummy.position.x) < 0.8) {
+      hitRegistered = true;
+      dummyHP = Math.max(0, dummyHP - state.damage);
+      dummy.material.color.setHex(0xff0055);
+      setTimeout(() => dummy.material.color.setHex(0x8338ec), 120);
+    }
+
+    // Update Projectiles
+    for (let i = projectiles.length - 1; i >= 0; i--) {
+      projectiles[i].position.x += 0.14;
+      if (Math.abs(projectiles[i].position.x - dummy.position.x) < 0.6) {
+        dummyHP = Math.max(0, dummyHP - 90);
+        dummy.material.color.setHex(0xff0055);
+        setTimeout(() => dummy.material.color.setHex(0x8338ec), 120);
+        scene.remove(projectiles[i]);
+        projectiles.splice(i, 1);
+      }
+    }
+
+    // Return to [Statedef 0] when recovery frames finish
+    if (stateFrame >= state.totalFrames) {
+      currentState = 0;
+      stateFrame = 0;
+      clsn1Box.material.visible = false;
+    }
+
+    document.getElementById("state-text").innerText = `Statedef: ${state.name}`;
+    document.getElementById("frame-text").innerText = `Frame: ${stateFrame}/${state.totalFrames} | Clsn1: ${isHitboxActive ? "ACTIVE" : "OFF"}`;
+    document.getElementById("hp-text").innerText = `Dummy HP: ${dummyHP}`;
+    renderer.render(scene, camera);
+  }, 1000 / 60);
+</script>
+</body>
+</html>
