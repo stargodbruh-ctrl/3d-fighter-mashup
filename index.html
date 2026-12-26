@@ -35,10 +35,17 @@
 </div>
 
 const threeScript = document.createElement('script');
-threeScript.src = 'https://' + 'https://cloudflare.com';
+threeScript.src = ['https:/', 'https://cloudflare.com', 'ajax', 'libs', 'three.js', 'r128', 'three.min.js'].join('/');
 threeScript.onload = () => initGame().catch(err => showError(err.message));
-threeScript.onerror = () => showError('Could not download Three.js from CDN.');
+threeScript.onerror = () => {
+  const backup = document.createElement('script');
+  backup.src = ['https:/', 'cdn.jsdelivr.net', 'npm', 'three@0.128.0', 'build', 'three.min.js'].join('/');
+  backup.onload = () => initGame().catch(err => showError(err.message));
+  backup.onerror = () => showError('Both Three.js CDNs failed to load.');
+  document.head.appendChild(backup);
+};
 document.head.appendChild(threeScript);
+  
   
 <script>
   function showError(msg) {
