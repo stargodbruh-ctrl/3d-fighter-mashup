@@ -16,6 +16,17 @@
   button.reset-btn { background: #444; }
   button:active { opacity: 0.75; transform: scale(0.97); }
 </style>
+<script>
+  function showError(msg) {
+    window.addEventListener('DOMContentLoaded', function() {
+      var box = document.getElementById('error-box');
+      if (box) { box.style.display = 'block'; box.innerText = 'Error: ' + msg; }
+    });
+    var box = document.getElementById('error-box');
+    if (box) { box.style.display = 'block'; box.innerText = 'Error: ' + msg; }
+  }
+  window.onerror = function(msg, url, line) { showError(msg + ' (Line ' + line + ')'); };
+</script>
 </head>
 <body>
 <div id="hud">
@@ -33,25 +44,13 @@
     <button class="reset-btn" id="btn-reset">RESET DUMMY</button>
   </div>
 </div>
-
 <script>
-  function showError(msg) {
-    const box = document.getElementById('error-box');
-    box.style.display = 'block';
-    box.innerText = 'Error: ' + msg;
-  }
-
-  window.onerror = function(msg, url, line) {
-    showError(msg + ' (Line ' + line + ')');
-  };
-
   const DEFAULT_MOVES = [
     { id: "jab_1", name: "Left Jab", notation: "1", hitLevel: "High", startup: 10, active: 2, recovery: 17, damage: 5, onHit: 8, knockbackX: 0.15, launchY: 0.0, hitbox: { w: 0.85, h: 0.4, d: 0.5, offsetX: 0.95, offsetY: 1.45 } },
     { id: "df_2", name: "Launcher", notation: "df+2", hitLevel: "Mid", startup: 14, active: 3, recovery: 26, damage: 17, onHit: 35, knockbackX: 0.25, launchY: 0.23, hitbox: { w: 0.9, h: 0.65, d: 0.6, offsetX: 0.95, offsetY: 1.1 } },
     { id: "db_4", name: "Low Smash", notation: "db+4", hitLevel: "Low", startup: 20, active: 3, recovery: 23, damage: 18, onHit: 4, knockbackX: 0.2, launchY: 0.0, hitbox: { w: 1.1, h: 0.35, d: 0.6, offsetX: 1.05, offsetY: 0.25 } }
   ];
 
-  // Builds a jointed 3D martial arts fighter rig
   function createFighterRig(colors) {
     const root = new THREE.Group();
     const skinMat = new THREE.MeshStandardMaterial({ color: colors.skin });
@@ -59,7 +58,6 @@
     const beltMat = new THREE.MeshStandardMaterial({ color: colors.belt });
     const gloveMat = new THREE.MeshStandardMaterial({ color: colors.glove });
 
-    // Torso pivot (y = 0.95)
     const torso = new THREE.Group();
     torso.position.y = 0.95;
     root.add(torso);
@@ -72,7 +70,6 @@
     belt.position.y = 0.02;
     torso.add(belt);
 
-    // Head + Headband
     const head = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.36, 0.34), skinMat);
     head.position.y = 0.88;
     torso.add(head);
@@ -81,7 +78,6 @@
     band.position.y = 0.96;
     torso.add(band);
 
-    // Helper for jointed limbs
     function makeLimb(x, y, z, w, h, d, mat, tipMat) {
       const pivot = new THREE.Group();
       pivot.position.set(x, y, z);
@@ -96,12 +92,10 @@
       return pivot;
     }
 
-    // Left Arm (Lead/Front Arm) & Right Arm (Rear/Power Arm)
     const leftArm = makeLimb(0.36, 0.6, 0.2, 0.18, 0.62, 0.18, skinMat, gloveMat);
     const rightArm = makeLimb(-0.36, 0.6, -0.2, 0.18, 0.62, 0.18, skinMat, gloveMat);
     torso.add(leftArm, rightArm);
 
-    // Left Leg & Right Leg
     const leftLeg = makeLimb(0.16, 0.95, 0.16, 0.22, 0.92, 0.22, giMat, beltMat);
     const rightLeg = makeLimb(-0.16, 0.95, -0.16, 0.22, 0.92, 0.22, giMat, beltMat);
     root.add(leftLeg, rightLeg);
@@ -110,9 +104,7 @@
   }
 
   async function initGame() {
-    if (typeof THREE === 'undefined') {
-      throw new Error('Three.js library failed to load.');
-    }
+    if (typeof THREE === 'undefined') throw new Error('Three.js library failed to load.');
 
     let moves = DEFAULT_MOVES;
     try {
@@ -127,10 +119,7 @@
     moves.forEach(m => {
       const btn = document.createElement('button');
       btn.innerText = m.notation + ' (' + m.name + ')';
-      btn.addEventListener('pointerdown', (e) => {
-        e.preventDefault();
-        triggerMove(m);
-      });
+      btn.addEventListener('pointerdown', (e) => { e.preventDefault(); triggerMove(m); });
       attackRow.appendChild(btn);
     });
 
@@ -140,12 +129,10 @@
     btnLeft.addEventListener('pointerdown', (e) => { e.preventDefault(); moveDir = -1; });
     btnLeft.addEventListener('pointerup', () => { moveDir = 0; });
     btnLeft.addEventListener('pointerleave', () => { moveDir = 0; });
-
     btnRight.addEventListener('pointerdown', (e) => { e.preventDefault(); moveDir = 1; });
     btnRight.addEventListener('pointerup', () => { moveDir = 0; });
     btnRight.addEventListener('pointerleave', () => { moveDir = 0; });
 
-    // Scene & Lighting
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x161625);
 
@@ -167,24 +154,19 @@
     const dirLight = new THREE.DirectionalLight(0xffffff, 1.4);
     dirLight.position.set(4, 10, 6);
     scene.add(dirLight, new THREE.AmbientLight(0x707090, 1.1));
-
-    // Dojo Floor
     scene.add(new THREE.GridHelper(20, 20, 0x555588, 0x25253d));
 
-    // Player 1 (White/Blue Karate Gi + Red Gloves)
     const p1 = createFighterRig({ skin: 0xf1c27d, gi: 0xf8f9fa, belt: 0xe63946, glove: 0xd90429 });
     p1.root.position.set(-1.3, 0, 0);
     scene.add(p1.root);
 
-    // 3D Clsn1 Hitbox
     const clsn1Mat = new THREE.MeshBasicMaterial({ color: 0xff2a55, wireframe: true, visible: false });
     const clsn1Box = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), clsn1Mat);
     p1.root.add(clsn1Box);
 
-    // Training Dummy (Dark Purple/Gold Fighter)
     const dummy = createFighterRig({ skin: 0xd8a47f, gi: 0x3c096c, belt: 0xffbe0b, glove: 0x7b2cbf });
     dummy.root.position.set(1.2, 0, 0);
-    dummy.root.rotation.y = Math.PI; // Face Player 1
+    dummy.root.rotation.y = Math.PI;
     scene.add(dummy.root);
 
     let activeMove = null, frame = 0, hitDone = false, dummyHP = 1000;
@@ -209,12 +191,10 @@
       clsn1Box.position.set(hb.offsetX, hb.offsetY, 0);
     }
 
-    // Procedural Fighting Stance & Walk Animation
     function animateIdleAndWalk(rig, clock, walkingDir) {
       const bob = Math.sin(clock * 0.14) * 0.04;
       rig.torso.position.y = 0.95 + bob;
       rig.torso.rotation.set(0.08, -0.35, 0);
-      // Guard pose (fists up)
       rig.leftArm.rotation.set(0, 0, 1.35 + bob * 1.5);
       rig.rightArm.rotation.set(0, 0, 1.55 - bob * 1.5);
 
@@ -230,7 +210,18 @@
       }
     }
 
-    // Procedural Attack Animations synced to Startup / Active / Recovery Frames
     function animateAttack(rig, move, f) {
-      const total = move.startup + move.active + move.recovery;
-      let ext = 0; // 0 = neutral, 1 = full extension
+      let ext = 0;
+      if (f <= move.startup) {
+        ext = (f / move.startup) * 0.35;
+      } else if (f <= move.startup + move.active) {
+        ext = 1.0;
+      } else {
+        ext = Math.max(0, 1.0 - ((f - (move.startup + move.active)) / move.recovery));
+      }
+
+      if (move.notation === '1' || move.id === 'jab_1') {
+        rig.torso.rotation.y = -0.35 + ext * 0.55;
+        rig.torso.rotation.z = -ext * 0.12;
+        rig.leftArm.rotation.z = 1.35 + ext * 0.35;
+        rig.leftArm.position.x = 0.36 + ext * 0.25;
