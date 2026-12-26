@@ -34,7 +34,12 @@
   </div>
 </div>
 
-/ajax/libs/three.js/r128/three.min.js
+const threeScript = document.createElement('script');
+threeScript.src = 'https://' + 'https://cloudflare.com';
+threeScript.onload = () => initGame().catch(err => showError(err.message));
+threeScript.onerror = () => showError('Could not download Three.js from CDN.');
+document.head.appendChild(threeScript);
+  
 <script>
   function showError(msg) {
     const box = document.getElementById('error-box');
