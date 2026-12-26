@@ -34,19 +34,6 @@
   </div>
 </div>
 
-const threeScript = document.createElement('script');
-threeScript.src = ['https:/', 'https://cloudflare.com', 'ajax', 'libs', 'three.js', 'r128', 'three.min.js'].join('/');
-threeScript.onload = () => initGame().catch(err => showError(err.message));
-threeScript.onerror = () => {
-  const backup = document.createElement('script');
-  backup.src = ['https:/', 'cdn.jsdelivr.net', 'npm', 'three@0.128.0', 'build', 'three.min.js'].join('/');
-  backup.onload = () => initGame().catch(err => showError(err.message));
-  backup.onerror = () => showError('Both Three.js CDNs failed to load.');
-  document.head.appendChild(backup);
-};
-document.head.appendChild(threeScript);
-  
-  
 <script>
   function showError(msg) {
     const box = document.getElementById('error-box');
@@ -66,7 +53,7 @@ document.head.appendChild(threeScript);
 
   async function initGame() {
     if (typeof THREE === 'undefined') {
-      throw new Error('Three.js library failed to load. Check your internet connection and refresh.');
+      throw new Error('Three.js library failed to load. Check internet connection.');
     }
 
     let moves = DEFAULT_MOVES;
@@ -78,13 +65,12 @@ document.head.appendChild(threeScript);
           moves = data.moves;
         }
       }
-    } catch (e) { /* Silently fall back to DEFAULT_MOVES */ }
+    } catch (e) {}
 
-    // Create mobile attack buttons
     const attackRow = document.getElementById('attack-buttons');
     moves.forEach(m => {
       const btn = document.createElement('button');
-      btn.innerText = `${m.notation} (${m.name})`;
+      btn.innerText = m.notation + ' (' + m.name + ')';
       btn.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         triggerMove(m);
@@ -92,7 +78,6 @@ document.head.appendChild(threeScript);
       attackRow.appendChild(btn);
     });
 
-    // Movement & Reset mobile buttons
     let moveDir = 0;
     const btnLeft = document.getElementById('btn-left');
     const btnRight = document.getElementById('btn-right');
@@ -104,7 +89,6 @@ document.head.appendChild(threeScript);
     btnRight.addEventListener('pointerup', () => { moveDir = 0; });
     btnRight.addEventListener('pointerleave', () => { moveDir = 0; });
 
-    // 3D Scene Setup
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x1a1a2e);
 
@@ -127,10 +111,8 @@ document.head.appendChild(threeScript);
     dirLight.position.set(4, 9, 6);
     scene.add(dirLight, new THREE.AmbientLight(0x606080, 1.0));
 
-    // Floor Grid
     scene.add(new THREE.GridHelper(20, 20, 0x555588, 0x2a2a44));
 
-    // Player 1 Fighter (Blue)
     const p1 = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.8, 0.8), new THREE.MeshStandardMaterial({ color: 0x3a86ff }));
     p1.position.set(-1.4, 0.9, 0);
     scene.add(p1);
@@ -139,12 +121,10 @@ document.head.appendChild(threeScript);
     arm.position.set(0.5, 0.3, 0);
     p1.add(arm);
 
-    // 3D Clsn1 Hitbox
     const clsn1Mat = new THREE.MeshBasicMaterial({ color: 0xff2a55, wireframe: true, visible: false });
     const clsn1Box = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), clsn1Mat);
     p1.add(clsn1Box);
 
-    // Training Dummy (Purple)
     const dummy = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.8, 0.8), new THREE.MeshStandardMaterial({ color: 0x8338ec }));
     dummy.position.set(1.2, 0.9, 0);
     scene.add(dummy);
@@ -171,9 +151,7 @@ document.head.appendChild(threeScript);
       clsn1Box.position.set(hb.offsetX, hb.offsetY, 0);
     }
 
-    // 60 FPS Main Loop
     setInterval(() => {
-      // Walk when idle
       if (!activeMove && moveDir !== 0) {
         p1.position.x = Math.max(-4.0, Math.min(4.0, p1.position.x + moveDir * 0.08));
       }
@@ -186,7 +164,6 @@ document.head.appendChild(threeScript);
         clsn1Mat.visible = isHitboxActive;
         arm.position.x = isHitboxActive ? 0.85 : 0.45;
 
-        // Check 3D hitbox overlap against dummy
         const hitboxCenterX = p1.position.x + (activeMove.hitbox ? activeMove.hitbox.offsetX : 0.9);
         if (isHitboxActive && !hitDone && Math.abs(hitboxCenterX - dummy.position.x) < 1.1) {
           hitDone = true;
@@ -204,7 +181,6 @@ document.head.appendChild(threeScript);
         }
       }
 
-      // Dummy Gravity & Knockback Physics
       dummy.position.x = Math.min(4.2, dummy.position.x + dummyVelX);
       dummyVelX *= 0.85;
       if (dummy.position.y > 0.9 || dummyVelY > 0) {
@@ -220,15 +196,28 @@ document.head.appendChild(threeScript);
         if (dummyHitstun === 0) dummy.material.color.setHex(0x8338ec);
       }
 
-      document.getElementById('state-text').innerText = `State: ${activeMove ? activeMove.notation + ' - ' + activeMove.name : 'Idle (0)'}`;
-      document.getElementById('frame-text').innerText = `Frame: ${frame} | Clsn1 Hitbox: ${isHitboxActive ? 'ACTIVE' : 'OFF'}`;
-      document.getElementById('hp-text').innerText = `Dummy HP: ${dummyHP}`;
+      document.getElementById('state-text').innerText = 'State: ' + (activeMove ? activeMove.notation + ' - ' + activeMove.name : 'Idle (0)');
+      document.getElementById('frame-text').innerText = 'Frame: ' + frame + ' | Clsn1 Hitbox: ' + (isHitboxActive ? 'ACTIVE' : 'OFF');
+      document.getElementById('hp-text').innerText = 'Dummy HP: ' + dummyHP;
 
       renderer.render(scene, camera);
     }, 1000 / 60);
   }
 
-  
+  const host1 = 'cdnjs' + '.cloudflare' + '.com';
+  const host2 = 'cdn' + '.jsdelivr' + '.net';
+
+  const s1 = document.createElement('script');
+  s1.src = 'https://' + host1 + '/ajax/libs/three.js/r128/three.min.js';
+  s1.onload = () => initGame().catch(err => showError(err.message));
+  s1.onerror = () => {
+    const s2 = document.createElement('script');
+    s2.src = 'https://' + host2 + '/npm/three@0.128.0/build/three.min.js';
+    s2.onload = () => initGame().catch(err => showError(err.message));
+    s2.onerror = () => showError('Both Three.js CDNs failed to load.');
+    document.head.appendChild(s2);
+  };
+  document.head.appendChild(s1);
 </script>
 </body>
 </html>
