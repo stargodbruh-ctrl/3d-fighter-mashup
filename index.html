@@ -2,226 +2,154 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-<title>3D Tekken / MUGEN Animated Fighters</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>3D Ragdoll Fighter Mashup</title>
 <style>
-  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #161625; font-family: monospace; color: #fff; }
-  canvas { display: block; width: 100vw; height: 100vh; }
-  #hud { position: absolute; top: 12px; left: 12px; background: rgba(0,0,0,0.78); padding: 10px 14px; border: 1px solid #444; border-radius: 6px; pointer-events: none; z-index: 10; font-size: 13px; line-height: 1.4; }
-  #error-box { position: absolute; top: 45%; left: 50%; transform: translate(-50%, -50%); background: #900; color: #fff; padding: 16px; border-radius: 8px; display: none; z-index: 99; max-width: 85%; }
-  #controls { position: absolute; bottom: 18px; left: 0; width: 100%; display: flex; flex-direction: column; align-items: center; gap: 10px; z-index: 10; }
-  .btn-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
-  button { padding: 14px 16px; font-size: 14px; font-weight: bold; background: #e63946; color: white; border: none; border-radius: 8px; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
-  button.move-btn { background: #3a86ff; }
-  button.reset-btn { background: #444; }
-  button:active { opacity: 0.75; transform: scale(0.97); }
+  html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#161625;font-family:monospace;color:#fff}
+  canvas{display:block;width:100vw;height:100vh}
+  #hud{position:absolute;top:10px;left:10px;background:rgba(0,0,0,.75);padding:8px 12px;border:1px solid #444;border-radius:6px;pointer-events:none;z-index:10;font-size:12px}
+  #err{position:absolute;top:40%;left:50%;transform:translate(-50%,-50%);background:#900;padding:14px;border-radius:8px;display:none;z-index:99;max-width:85%}
+  #ui{position:absolute;bottom:14px;left:0;width:100%;display:flex;flex-direction:column;align-items:center;gap:8px;z-index:10}
+  .row{display:flex;flex-wrap:wrap;justify-content:center;gap:6px}
+  button{padding:12px 14px;font-size:13px;font-weight:bold;background:#e63946;color:#fff;border:0;border-radius:8px;touch-action:manipulation;user-select:none}
+  .mv{background:#3a86ff}.rst{background:#444}button:active{opacity:.7}
 </style>
-<script>
-  function showError(msg) {
-    window.addEventListener('DOMContentLoaded', function() {
-      var box = document.getElementById('error-box');
-      if (box) { box.style.display = 'block'; box.innerText = 'Error: ' + msg; }
-    });
-    var box = document.getElementById('error-box');
-    if (box) { box.style.display = 'block'; box.innerText = 'Error: ' + msg; }
-  }
-  window.onerror = function(msg, url, line) { showError(msg + ' (Line ' + line + ')'); };
-</script>
 </head>
 <body>
-<div id="hud">
-  <div><b>3D TEKKEN / MUGEN ANIMATED DEMO</b></div>
-  <div id="state-text">State: Idle (0)</div>
-  <div id="frame-text">Frame: 0 | Clsn1 Hitbox: OFF</div>
-  <div id="hp-text">Dummy HP: 1000</div>
-</div>
-<div id="error-box"></div>
-<div id="controls">
-  <div class="btn-row" id="attack-buttons"></div>
-  <div class="btn-row">
-    <button class="move-btn" id="btn-left">◀ BACK</button>
-    <button class="move-btn" id="btn-right">FWD ▶</button>
-    <button class="reset-btn" id="btn-reset">RESET DUMMY</button>
-  </div>
-</div>
+<div id="hud"><b>3D RAGDOLL TEKKEN/MUGEN</b><div id="st">Idle</div><div id="fr">Frame: 0</div><div id="hp">Dummy HP: 1000</div></div>
+<div id="err"></div>
+<div id="ui"><div class="row" id="atk"></div><div class="row"><button class="mv" id="bl">◀ BACK</button><button class="mv" id="br">FWD ▶</button><button class="rst" id="rs">RESET</button></div></div>
 <script>
-  const DEFAULT_MOVES = [
-    { id: "jab_1", name: "Left Jab", notation: "1", hitLevel: "High", startup: 10, active: 2, recovery: 17, damage: 5, onHit: 8, knockbackX: 0.15, launchY: 0.0, hitbox: { w: 0.85, h: 0.4, d: 0.5, offsetX: 0.95, offsetY: 1.45 } },
-    { id: "df_2", name: "Launcher", notation: "df+2", hitLevel: "Mid", startup: 14, active: 3, recovery: 26, damage: 17, onHit: 35, knockbackX: 0.25, launchY: 0.23, hitbox: { w: 0.9, h: 0.65, d: 0.6, offsetX: 0.95, offsetY: 1.1 } },
-    { id: "db_4", name: "Low Smash", notation: "db+4", hitLevel: "Low", startup: 20, active: 3, recovery: 23, damage: 18, onHit: 4, knockbackX: 0.2, launchY: 0.0, hitbox: { w: 1.1, h: 0.35, d: 0.6, offsetX: 1.05, offsetY: 0.25 } }
-  ];
+const showErr=m=>{const e=document.getElementById('err');e.style.display='block';e.innerText='Error: '+m};
+window.onerror=(m,u,l)=>showErr(m+' (L'+l+')');
 
-  function createFighterRig(colors) {
-    const root = new THREE.Group();
-    const skinMat = new THREE.MeshStandardMaterial({ color: colors.skin });
-    const giMat = new THREE.MeshStandardMaterial({ color: colors.gi });
-    const beltMat = new THREE.MeshStandardMaterial({ color: colors.belt });
-    const gloveMat = new THREE.MeshStandardMaterial({ color: colors.glove });
+const MOVES=[
+  {id:"1",name:"Jab",notation:"1",startup:8,active:3,recovery:14,dmg:15,hit:12,kx:.18,ly:0,hb:{w:.9,h:.4,d:.5,x:.95,y:1.45}},
+  {id:"df+2",name:"Uppercut",notation:"df+2",startup:12,active:4,recovery:22,dmg:35,hit:38,kx:.28,ly:.26,hb:{w:.95,h:.7,d:.6,x:.95,y:1.1}},
+  {id:"db+4",name:"Sweep",notation:"db+4",startup:16,active:4,recovery:20,dmg:25,hit:24,kx:.22,ly:.08,hb:{w:1.15,h:.4,d:.6,x:1.05,y:.25}}
+];
 
-    const torso = new THREE.Group();
-    torso.position.y = 0.95;
-    root.add(torso);
+function makeRagdoll(c){
+  const root=new THREE.Group();
+  const mSkin=new THREE.MeshStandardMaterial({color:c.skin});
+  const mGi=new THREE.MeshStandardMaterial({color:c.gi});
+  const mBelt=new THREE.MeshStandardMaterial({color:c.belt});
 
-    const chest = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.68, 0.34), giMat);
-    chest.position.y = 0.32;
-    torso.add(chest);
+  const pelvis=new THREE.Group();pelvis.position.y=.92;root.add(pelvis);
+  const hipMesh=new THREE.Mesh(new THREE.BoxGeometry(.46,.22,.28),mGi);pelvis.add(hipMesh);
+  const belt=new THREE.Mesh(new THREE.BoxGeometry(.5,.09,.31),mBelt);belt.position.y=.12;pelvis.add(belt);
 
-    const belt = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.1, 0.36), beltMat);
-    belt.position.y = 0.02;
-    torso.add(belt);
+  const chest=new THREE.Group();chest.position.y=.16;pelvis.add(chest);
+  const torsoMesh=new THREE.Mesh(new THREE.BoxGeometry(.52,.52,.3),mGi);torsoMesh.position.y=.26;chest.add(torsoMesh);
 
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.36, 0.34), skinMat);
-    head.position.y = 0.88;
-    torso.add(head);
+  const neck=new THREE.Group();neck.position.y=.54;chest.add(neck);
+  const head=new THREE.Mesh(new THREE.BoxGeometry(.32,.34,.32),mSkin);head.position.y=.18;neck.add(head);
+  const band=new THREE.Mesh(new THREE.BoxGeometry(.34,.07,.34),mBelt);band.position.y=.26;neck.add(band);
 
-    const band = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.08, 0.36), beltMat);
-    band.position.y = 0.96;
-    torso.add(band);
+  function limb(px,py,pz,w,h1,h2,mat1,mat2){
+    const j1=new THREE.Group();j1.position.set(px,py,pz);
+    const u=new THREE.Mesh(new THREE.BoxGeometry(w,h1,w),mat1);u.position.y=-h1/2;j1.add(u);
+    const j2=new THREE.Group();j2.position.y=-h1;j1.add(j2);
+    const l=new THREE.Mesh(new THREE.BoxGeometry(w*.9,h2,w*.9),mat2);l.position.y=-h2/2;j2.add(l);
+    return{j1,j2};
+  }
+  const lArm=limb(.34,.48,.16,.15,.3,.28,mSkin,mBelt);
+  const rArm=limb(-.34,.48,-.16,.15,.3,.28,mSkin,mBelt);
+  chest.add(lArm.j1,rArm.j1);
 
-    function makeLimb(x, y, z, w, h, d, mat, tipMat) {
-      const pivot = new THREE.Group();
-      pivot.position.set(x, y, z);
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-      mesh.position.y = -h / 2;
-      pivot.add(mesh);
-      if (tipMat) {
-        const tip = new THREE.Mesh(new THREE.BoxGeometry(w * 1.15, h * 0.28, d * 1.15), tipMat);
-        tip.position.y = -h + (h * 0.12);
-        pivot.add(tip);
-      }
-      return pivot;
-    }
+  const lLeg=limb(.15,-.06,.12,.19,.44,.44,mGi,mSkin);
+  const rLeg=limb(-.15,-.06,-.12,.19,.44,.44,mGi,mSkin);
+  pelvis.add(lLeg.j1,rLeg.j1);
 
-    const leftArm = makeLimb(0.36, 0.6, 0.2, 0.18, 0.62, 0.18, skinMat, gloveMat);
-    const rightArm = makeLimb(-0.36, 0.6, -0.2, 0.18, 0.62, 0.18, skinMat, gloveMat);
-    torso.add(leftArm, rightArm);
+  return{root,pelvis,chest,neck,lArm,rArm,lLeg,rLeg,ragTimer:0,ragSpin:0};
+}
 
-    const leftLeg = makeLimb(0.16, 0.95, 0.16, 0.22, 0.92, 0.22, giMat, beltMat);
-    const rightLeg = makeLimb(-0.16, 0.95, -0.16, 0.22, 0.92, 0.22, giMat, beltMat);
-    root.add(leftLeg, rightLeg);
+async function start(){
+  if(typeof THREE==='undefined')throw new Error('Three.js missing');
+  let moves=MOVES;
+  try{const r=await fetch('moveset.json?v='+Date.now());if(r.ok){const d=await r.json();if(d&&d.moves)moves=d.moves;}}catch(e){}
 
-    return { root, torso, head, leftArm, rightArm, leftLeg, rightLeg };
+  const atk=document.getElementById('atk');
+  moves.forEach(m=>{
+    const b=document.createElement('button');b.innerText=m.notation+' ('+m.name+')';
+    b.onpointerdown=e=>{e.preventDefault();if(!cur){cur=m;fr=0;hit=false;hbMat.visible=false;hbBox.scale.set(m.hb.w,m.hb.h,m.hb.d);hbBox.position.set(m.hb.x,m.hb.y,0);}};
+    atk.appendChild(b);
+  });
+
+  let dir=0;
+  const bind=(id,v)=>{const b=document.getElementById(id);b.onpointerdown=e=>{e.preventDefault();dir=v};b.onpointerup=b.onpointerleave=()=>dir=0};
+  bind('bl',-1);bind('br',1);
+
+  const scene=new THREE.Scene();scene.background=new THREE.Color(0x161625);
+  const cam=new THREE.PerspectiveCamera(48,innerWidth/innerHeight,.1,100);cam.position.set(0,2.1,6.5);cam.lookAt(0,1,0);
+  const ren=new THREE.WebGLRenderer({antialias:true});ren.setSize(innerWidth,innerHeight);ren.setPixelRatio(Math.min(devicePixelRatio,2));document.body.appendChild(ren.domElement);
+  onresize=()=>{cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();ren.setSize(innerWidth,innerHeight)};
+
+  const dl=new THREE.DirectionalLight(0xffffff,1.4);dl.position.set(4,10,6);scene.add(dl,new THREE.AmbientLight(0x707090,1.1));
+  scene.add(new THREE.GridHelper(20,20,0x555588,0x25253d));
+
+  const p1=makeRagdoll({skin:0xf1c27d,gi:0xf8f9fa,belt:0xe63946});p1.root.position.set(-1.3,0,0);scene.add(p1.root);
+  const hbMat=new THREE.MeshBasicMaterial({color:0xff2a55,wireframe:true,visible:false});
+  const hbBox=new THREE.Mesh(new THREE.BoxGeometry(1,1,1),hbMat);p1.root.add(hbBox);
+
+  const p2=makeRagdoll({skin:0xd8a47f,gi:0x3c096c,belt:0xffbe0b});p2.root.position.set(1.2,0,0);p2.root.rotation.y=Math.PI;scene.add(p2.root);
+
+  let cur=null,fr=0,hit=false,hp=1000,vx=0,vy=0,clk=0;
+  document.getElementById('rs').onpointerdown=e=>{e.preventDefault();hp=1000;p1.root.position.x=-1.3;p2.root.position.set(1.2,0,0);p2.ragTimer=0;vx=vy=0};
+
+  function poseIdle(r,t,w){
+    const b=Math.sin(t*.15)*.03;
+    r.pelvis.position.y=.92+b;r.pelvis.rotation.set(0,-.3,0);
+    r.chest.rotation.set(.08,0,0);r.neck.rotation.set(0,.25,0);
+    r.lArm.j1.rotation.set(0,0,1.1+b);r.lArm.j2.rotation.set(0,0,1.2);
+    r.rArm.j1.rotation.set(0,0,.9-b);r.rArm.j2.rotation.set(0,0,1.4);
+    if(w!==0){const s=Math.sin(t*.3)*.55;r.lLeg.j1.rotation.z=s;r.lLeg.j2.rotation.z=-Math.abs(s)*.6;r.rLeg.j1.rotation.z=-s;r.rLeg.j2.rotation.z=-Math.abs(s)*.6;}
+    else{r.lLeg.j1.rotation.z=.22;r.lLeg.j2.rotation.z=-.25;r.rLeg.j1.rotation.z=-.22;r.rLeg.j2.rotation.z=-.2;}
   }
 
-  async function initGame() {
-    if (typeof THREE === 'undefined') throw new Error('Three.js library failed to load.');
+  setInterval(()=>{
+    clk++;
+    if(!cur){
+      if(dir!==0)p1.root.position.x=Math.max(-4,Math.min(4,p1.root.position.x+dir*.08));
+      poseIdle(p1,clk,dir);
+    }else{
+      fr++;const tot=cur.startup+cur.active+cur.recovery;
+      const act=fr>cur.startup&&fr<=cur.startup+cur.active;hbMat.visible=act;
+      const e=fr<=cur.startup?(fr/cur.startup)*.3:act?1:Math.max(0,1-(fr-cur.startup-cur.active)/cur.recovery);
+      if(cur.notation==='1'){p1.chest.rotation.y=e*.6;p1.lArm.j1.rotation.z=1.1+e*.45;p1.lArm.j2.rotation.z=1.2*(1-e);}
+      else if(cur.notation==='df+2'){p1.pelvis.position.y=.92-(fr<=cur.startup?.12:-e*.12);p1.chest.rotation.y=-e*.7;p1.rArm.j1.rotation.z=.8+e*1.6;p1.rArm.j2.rotation.z=1.4*(1-e*.7);}
+      else{p1.pelvis.position.y=.92-e*.25;p1.chest.rotation.z=e*.35;p1.rLeg.j1.rotation.z=-.2+e*1.75;p1.rLeg.j2.rotation.z=-.2*(1-e);}
 
-    let moves = DEFAULT_MOVES;
-    try {
-      const res = await fetch('moveset.json?v=' + Date.now());
-      if (res.ok) {
-        const data = await res.json();
-        if (data && Array.isArray(data.moves) && data.moves.length > 0) moves = data.moves;
+      if(act&&!hit&&Math.abs((p1.root.position.x+cur.hb.x)-p2.root.position.x)<1.15){
+        hit=true;hp=Math.max(0,hp-(cur.dmg||cur.damage||15));vx=cur.kx||.2;vy=cur.ly||0;p2.ragTimer=cur.hit||20;p2.ragSpin=(vy>0?-.16:-.08);
       }
-    } catch (e) {}
-
-    const attackRow = document.getElementById('attack-buttons');
-    moves.forEach(m => {
-      const btn = document.createElement('button');
-      btn.innerText = m.notation + ' (' + m.name + ')';
-      btn.addEventListener('pointerdown', (e) => { e.preventDefault(); triggerMove(m); });
-      attackRow.appendChild(btn);
-    });
-
-    let moveDir = 0;
-    const btnLeft = document.getElementById('btn-left');
-    const btnRight = document.getElementById('btn-right');
-    btnLeft.addEventListener('pointerdown', (e) => { e.preventDefault(); moveDir = -1; });
-    btnLeft.addEventListener('pointerup', () => { moveDir = 0; });
-    btnLeft.addEventListener('pointerleave', () => { moveDir = 0; });
-    btnRight.addEventListener('pointerdown', (e) => { e.preventDefault(); moveDir = 1; });
-    btnRight.addEventListener('pointerup', () => { moveDir = 0; });
-    btnRight.addEventListener('pointerleave', () => { moveDir = 0; });
-
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x161625);
-
-    const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.1, 100);
-    camera.position.set(0, 2.2, 6.8);
-    camera.lookAt(0, 1.1, 0);
-
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    document.body.appendChild(renderer.domElement);
-
-    window.addEventListener('resize', () => {
-      camera.aspect = window.innerWidth / window.innerHeight;
-      camera.updateProjectionMatrix();
-      renderer.setSize(window.innerWidth, window.innerHeight);
-    });
-
-    const dirLight = new THREE.DirectionalLight(0xffffff, 1.4);
-    dirLight.position.set(4, 10, 6);
-    scene.add(dirLight, new THREE.AmbientLight(0x707090, 1.1));
-    scene.add(new THREE.GridHelper(20, 20, 0x555588, 0x25253d));
-
-    const p1 = createFighterRig({ skin: 0xf1c27d, gi: 0xf8f9fa, belt: 0xe63946, glove: 0xd90429 });
-    p1.root.position.set(-1.3, 0, 0);
-    scene.add(p1.root);
-
-    const clsn1Mat = new THREE.MeshBasicMaterial({ color: 0xff2a55, wireframe: true, visible: false });
-    const clsn1Box = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), clsn1Mat);
-    p1.root.add(clsn1Box);
-
-    const dummy = createFighterRig({ skin: 0xd8a47f, gi: 0x3c096c, belt: 0xffbe0b, glove: 0x7b2cbf });
-    dummy.root.position.set(1.2, 0, 0);
-    dummy.root.rotation.y = Math.PI;
-    scene.add(dummy.root);
-
-    let activeMove = null, frame = 0, hitDone = false, dummyHP = 1000;
-    let dummyVelX = 0, dummyVelY = 0, dummyHitstun = 0, idleClock = 0;
-
-    document.getElementById('btn-reset').addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      dummyHP = 1000;
-      p1.root.position.x = -1.3;
-      dummy.root.position.set(1.2, 0, 0);
-      dummyVelX = 0;
-      dummyVelY = 0;
-    });
-
-    function triggerMove(move) {
-      if (activeMove) return;
-      activeMove = move;
-      frame = 0;
-      hitDone = false;
-      const hb = move.hitbox || { w: 0.85, h: 0.5, d: 0.5, offsetX: 0.95, offsetY: 1.1 };
-      clsn1Box.scale.set(hb.w, hb.h, hb.d);
-      clsn1Box.position.set(hb.offsetX, hb.offsetY, 0);
+      if(fr>=tot){cur=null;fr=0;hbMat.visible=false;}
     }
 
-    function animateIdleAndWalk(rig, clock, walkingDir) {
-      const bob = Math.sin(clock * 0.14) * 0.04;
-      rig.torso.position.y = 0.95 + bob;
-      rig.torso.rotation.set(0.08, -0.35, 0);
-      rig.leftArm.rotation.set(0, 0, 1.35 + bob * 1.5);
-      rig.rightArm.rotation.set(0, 0, 1.55 - bob * 1.5);
+    p2.root.position.x=Math.min(4.2,p2.root.position.x+vx);vx*=.85;
+    if(p2.root.position.y>0||vy>0){p2.root.position.y+=vy;vy-=.015;if(p2.root.position.y<=0){p2.root.position.y=0;vy=0;}}
 
-      if (walkingDir !== 0) {
-        const stride = Math.sin(clock * 0.28) * 0.55;
-        rig.leftLeg.rotation.z = stride;
-        rig.rightLeg.rotation.z = -stride;
-        rig.torso.rotation.z = -walkingDir * 0.1;
-      } else {
-        rig.leftLeg.rotation.z = 0.22;
-        rig.rightLeg.rotation.z = -0.25;
-        rig.torso.rotation.z = 0;
-      }
-    }
+    if(p2.ragTimer>0){
+      p2.ragTimer--;
+      p2.pelvis.rotation.z+=p2.ragSpin;p2.ragSpin*=.92;
+      p2.chest.rotation.z=-.45+Math.sin(clk*.5)*.2;p2.neck.rotation.z=-.5;
+      p2.lArm.j1.rotation.z=-.8+Math.cos(clk*.6)*.5;p2.lArm.j2.rotation.z=.7;
+      p2.rArm.j1.rotation.z=-.6-Math.sin(clk*.6)*.5;p2.rArm.j2.rotation.z=.9;
+      p2.lLeg.j1.rotation.z=.5;p2.lLeg.j2.rotation.z=-.9;p2.rLeg.j1.rotation.z=-.4;p2.rLeg.j2.rotation.z=-.8;
+    }else{poseIdle(p2,clk+12,0);}
 
-    function animateAttack(rig, move, f) {
-      let ext = 0;
-      if (f <= move.startup) {
-        ext = (f / move.startup) * 0.35;
-      } else if (f <= move.startup + move.active) {
-        ext = 1.0;
-      } else {
-        ext = Math.max(0, 1.0 - ((f - (move.startup + move.active)) / move.recovery));
-      }
+    document.getElementById('st').innerText=cur?cur.notation+' ('+cur.name+')':'Idle';
+    document.getElementById('fr').innerText='Frame: '+fr+(hbMat.visible?' [HITBOX ON]':'');
+    document.getElementById('hp').innerText='Dummy HP: '+hp;
+    ren.render(scene,cam);
+  },1000/60);
+}
 
-      if (move.notation === '1' || move.id === 'jab_1') {
-        rig.torso.rotation.y = -0.35 + ext * 0.55;
-        rig.torso.rotation.z = -ext * 0.12;
-        rig.leftArm.rotation.z = 1.35 + ext * 0.35;
-        rig.leftArm.position.x = 0.36 + ext * 0.25;
+const s=document.createElement('script');
+s.src='https://'+'cdnjs'+'.cloudflare'+'.com'+'/ajax/libs/three.js/r128/three.min.js';
+s.onload=()=>start().catch(e=>showErr(e.message));
+s.onerror=()=>showErr('CDN blocked');
+document.head.appendChild(s);
+</script>
+</body>
+</html>
