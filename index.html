@@ -3,144 +3,213 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-<title>3D MUGEN State Machine Demo</title>
+<title>3D Tekken / MUGEN Fighter Mashup</title>
 <style>
-  body { margin: 0; overflow: hidden; background: #111; font-family: monospace; color: #fff; }
-  #hud { position: absolute; top: 12px; left: 12px; background: rgba(0,0,0,0.7); padding: 10px; border: 1px solid #444; pointer-events: none; }
-  #controls { position: absolute; bottom: 20px; width: 100%; display: flex; justify-content: center; gap: 12px; }
-  button { padding: 16px 20px; font-size: 16px; font-weight: bold; background: #e63946; color: white; border: none; border-radius: 8px; touch-action: manipulation; }
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #1a1a2e; font-family: monospace; color: #fff; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #hud { position: absolute; top: 12px; left: 12px; background: rgba(0,0,0,0.75); padding: 10px 14px; border: 1px solid #444; border-radius: 6px; pointer-events: none; z-index: 10; font-size: 13px; line-height: 1.4; }
+  #error-box { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background: #900; color: #fff; padding: 16px; border-radius: 8px; display: none; z-index: 99; max-width: 85%; }
+  #controls { position: absolute; bottom: 18px; width: 100%; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; z-index: 10; }
+  button { padding: 12px 14px; font-size: 13px; font-weight: bold; background: #e63946; color: white; border: none; border-radius: 6px; touch-action: manipulation; }
   button:active { background: #a8202b; }
 </style>
 </head>
 <body>
 <div id="hud">
-  <div><b>MUGEN -> 3D STATE TRANSLATOR</b></div>
-  <div id="state-text">Statedef: 0 (Stand)</div>
-  <div id="frame-text">Frame: 0 | Hitbox: OFF</div>
+  <div><b>3D TEKKEN / MUGEN PROTOTYPE</b></div>
+  <div id="pad-status">PS Controller: Press any button to connect</div>
+  <div id="state-text">State: Idle (0)</div>
+  <div id="frame-text">Frame: 0 | Clsn1 Hitbox: OFF</div>
   <div id="hp-text">Dummy HP: 1000</div>
 </div>
-<div id="controls">
-  <button onpointerdown="move(-0.15)" onpointerup="move(0)">◀ BACK</button>
-  <button onpointerdown="move(0.15)" onpointerup="move(0)">FWD ▶</button>
-  <button onclick="changeState(200)">JAB [State 200]</button>
-  <button onclick="changeState(1000)">FIREBALL [State 1000]</button>
-</div>
+<div id="error-box"></div>
+<div id="controls"></div>
 
-<script src="https://cloudflare.com"></script>
+<script src="https://jsdelivr.net"></script>
 <script>
-  // 1. MUGEN-STYLE STATE DEFINITIONS (60 FPS Frame Data)
-  const MUGEN_STATES = {
-    0:    { name: "0 (Stand)", totalFrames: 60, activeStart: -1, activeEnd: -1, damage: 0 },
-    200:  { name: "200 (Stand Light Punch)", totalFrames: 18, activeStart: 4, activeEnd: 8, damage: 45 },
-    1000: { name: "1000 (Hadouken Special)", totalFrames: 36, activeStart: 12, activeEnd: 14, damage: 90, spawnsProjectile: true }
+  window.onerror = function(msg, url, line) {
+    const box = document.getElementById('error-box');
+    box.style.display = 'block';
+    box.innerText = 'Error: ' + msg + ' (Line ' + line + ')';
   };
 
-  let currentState = 0, stateFrame = 0, moveVel = 0, dummyHP = 1000, hitRegistered = false;
-  const projectiles = [];
+  // Built-in fallback moveset so the game ALWAYS loads even if moveset.json fails
+  const DEFAULT_MOVES = [
+    { id: "jab_1", name: "Left Jab", notation: "1", hitLevel: "High", startup: 10, active: 2, recovery: 17, damage: 5, onHit: 8, knockbackX: 0.15, launchY: 0.0, hitbox: { w: 0.8, h: 0.4, d: 0.5, offsetX: 0.9, offsetY: 0.45 } },
+    { id: "df_2", name: "Launcher", notation: "df+2", hitLevel: "Mid", startup: 14, active: 3, recovery: 26, damage: 17, onHit: 35, knockbackX: 0.25, launchY: 0.22, hitbox: { w: 0.9, h: 0.6, d: 0.6, offsetX: 0.95, offsetY: 0.1 } },
+    { id: "db_4", name: "Low Smash", notation: "db+4", hitLevel: "Low", startup: 20, active: 3, recovery: 23, damage: 18, onHit: 4, knockbackX: 0.2, launchY: 0.0, hitbox: { w: 1.0, h: 0.35, d: 0.6, offsetX: 1.0, offsetY: -0.65 } }
+  ];
 
-  // 2. THREE.JS 3D STAGE & CHARACTER SETUP
-  const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x1a1a2e);
-  const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 100);
-  camera.position.set(0, 2.2, 7.5);
+  async function initGame() {
+    if (typeof THREE === 'undefined') {
+      throw new Error('Three.js failed to load from jsDelivr CDN. Check internet connection.');
+    }
 
-  const renderer = new THREE.WebGLRenderer({ antialias: true });
-  renderer.setSize(window.innerWidth, window.innerHeight);
-  document.body.appendChild(renderer.domElement);
+    let moves = DEFAULT_MOVES;
+    try {
+      const res = await fetch('moveset.json?v=' + Date.now());
+      if (res.ok) {
+        const data = await res.json();
+        if (data && Array.isArray(data.moves)) moves = data.moves;
+      }
+    } catch (e) { /* Use DEFAULT_MOVES silently */ }
 
-  const light = new THREE.DirectionalLight(0xffffff, 1.2);
-  light.position.set(3, 8, 5);
-  scene.add(light, new THREE.AmbientLight(0x404040));
+    // Build fallback touch buttons (auto-hidden when PS controller connects)
+    const controlsDiv = document.getElementById('controls');
+    moves.forEach(m => {
+      const btn = document.createElement('button');
+      btn.innerText = `${m.notation} (${m.name})`;
+      btn.onclick = () => triggerMove(m);
+      controlsDiv.appendChild(btn);
+    });
 
-  // Floor Grid (2.5D Fighting Plane)
-  const grid = new THREE.GridHelper(20, 20, 0x444466, 0x222233);
-  scene.add(grid);
+    // 3D Scene Setup
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x1a1a2e);
 
-  // Player 1 (3D Fighter + Arm Bone + Red Clsn1 Attack Hitbox)
-  const p1 = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.8, 0.8), new THREE.MeshStandardMaterial({ color: 0x3a86ff }));
-  p1.position.set(-1.8, 0.9, 0);
-  scene.add(p1);
+    const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 100);
+    camera.position.set(0, 2.4, 7.5);
+    camera.lookAt(0, 1.0, 0);
 
-  const arm = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.25, 0.25), new THREE.MeshStandardMaterial({ color: 0xffbe0b }));
-  arm.position.set(0.5, 0.3, 0);
-  p1.add(arm);
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    document.body.appendChild(renderer.domElement);
 
-  // 3D Equivalent of MUGEN Clsn1 (Attack Hitbox)
-  const clsn1Box = new THREE.Mesh(
-    new THREE.BoxGeometry(0.8, 0.5, 0.6),
-    new THREE.MeshBasicMaterial({ color: 0xff0000, wireframe: true, visible: false })
-  );
-  clsn1Box.position.set(0.9, 0.3, 0);
-  p1.add(clsn1Box);
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
 
-  // Training Dummy (3D Hurtbox / Clsn2)
-  const dummy = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.8, 0.8), new THREE.MeshStandardMaterial({ color: 0x8338ec }));
-  dummy.position.set(1.5, 0.9, 0);
-  scene.add(dummy);
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.3);
+    dirLight.position.set(4, 9, 6);
+    scene.add(dirLight, new THREE.AmbientLight(0x606080, 1.0));
 
-  function move(v) { if (currentState === 0) moveVel = v; }
+    // Floor Grid
+    scene.add(new THREE.GridHelper(20, 20, 0x555588, 0x2a2a44));
 
-  function changeState(newState) {
-    if (currentState !== 0) return; // Prevent cancel unless idle
-    currentState = newState;
-    stateFrame = 0;
-    hitRegistered = false;
-    moveVel = 0;
+    // Player 1 Fighter (Blue)
+    const p1 = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.8, 0.8), new THREE.MeshStandardMaterial({ color: 0x3a86ff }));
+    p1.position.set(-1.6, 0.9, 0);
+    scene.add(p1);
+
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.25, 0.25), new THREE.MeshStandardMaterial({ color: 0xffbe0b }));
+    arm.position.set(0.5, 0.3, 0);
+    p1.add(arm);
+
+    // 3D Clsn1 Hitbox
+    const clsn1Mat = new THREE.MeshBasicMaterial({ color: 0xff2a55, wireframe: true, visible: false });
+    const clsn1Box = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), clsn1Mat);
+    p1.add(clsn1Box);
+
+    // Training Dummy (Purple)
+    const dummy = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.8, 0.8), new THREE.MeshStandardMaterial({ color: 0x8338ec }));
+    dummy.position.set(1.6, 0.9, 0);
+    scene.add(dummy);
+
+    let activeMove = null, frame = 0, hitDone = false, dummyHP = 1000;
+    let dummyVelX = 0, dummyVelY = 0, dummyHitstun = 0;
+
+    function triggerMove(move) {
+      if (activeMove) return;
+      activeMove = move;
+      frame = 0;
+      hitDone = false;
+      const hb = move.hitbox || { w: 0.8, h: 0.5, d: 0.5, offsetX: 0.9, offsetY: 0.2 };
+      clsn1Box.scale.set(hb.w, hb.h, hb.d);
+      clsn1Box.position.set(hb.offsetX, hb.offsetY, 0);
+    }
+
+    // PlayStation Gamepad Polling (Tekken 7 Layout)
+    let prevButtons = [];
+    function pollGamepad() {
+      const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+      const gp = pads[0] || pads[1] || pads[2] || pads[3];
+      if (!gp) return;
+
+      document.getElementById('pad-status').innerText = 'PS Controller: CONNECTED (Tekken 7 Layout)';
+      controlsDiv.style.display = 'none'; // Hide touch buttons when controller is active
+
+      const axX = gp.axes[0] || 0;
+      const axY = gp.axes[1] || 0;
+      const dUp = gp.buttons[12]?.pressed || axY < -0.5;
+      const dDown = gp.buttons[13]?.pressed || axY > 0.5;
+      const dLeft = gp.buttons[14]?.pressed || axX < -0.5;
+      const dRight = gp.buttons[15]?.pressed || axX > 0.5;
+
+      // Move when idle
+      if (!activeMove) {
+        if (dRight) p1.position.x = Math.min(4, p1.position.x + 0.08);
+        if (dLeft) p1.position.x = Math.max(-4, p1.position.x - 0.08);
+      }
+
+      // Just-pressed face buttons: 0=Square(1), 3=Triangle(2), 1=Cross(3), 2=Circle(4)
+      const justPressed = (idx) => gp.buttons[idx]?.pressed && !prevButtons[idx];
+      let notation = null;
+
+      if (justPressed(0)) notation = '1'; // Square
+      if (justPressed(3)) notation = dDown && dRight ? 'df+2' : '2'; // Triangle / df+2
+      if (justPressed(2)) notation = dDown && dLeft ? 'db+4' : '4'; // Circle / db+4
+
+      if (notation) {
+        const found = moves.find(m => m.notation === notation) || moves[0];
+        if (found) triggerMove(found);
+      }
+
+      prevButtons = gp.buttons.map(b => b.pressed);
+    }
+
+    // 60 FPS Main Loop
+    setInterval(() => {
+      pollGamepad();
+
+      let isHitboxActive = false;
+      if (activeMove) {
+        frame++;
+        const total = activeMove.startup + activeMove.active + activeMove.recovery;
+        isHitboxActive = frame > activeMove.startup && frame <= (activeMove.startup + activeMove.active);
+        clsn1Mat.visible = isHitboxActive;
+        arm.position.x = isHitboxActive ? 0.85 : 0.45;
+
+        if (isHitboxActive && !hitDone && Math.abs((p1.position.x + 0.9) - dummy.position.x) < 1.1) {
+          hitDone = true;
+          dummyHP = Math.max(0, dummyHP - activeMove.damage);
+          dummyVelX = activeMove.knockbackX || 0.15;
+          dummyVelY = activeMove.launchY || 0;
+          dummyHitstun = activeMove.onHit || 12;
+          dummy.material.color.setHex(0xff0055);
+        }
+
+        if (frame >= total) {
+          activeMove = null;
+          frame = 0;
+          clsn1Mat.visible = false;
+        }
+      }
+
+      // Dummy Gravity & Knockback Physics
+      dummy.position.x = Math.min(4.2, dummy.position.x + dummyVelX);
+      dummyVelX *= 0.85;
+      if (dummy.position.y > 0.9 || dummyVelY > 0) {
+        dummy.position.y += dummyVelY;
+        dummyVelY -= 0.015;
+        if (dummy.position.y <= 0.9) { dummy.position.y = 0.9; dummyVelY = 0; }
+      }
+      if (dummyHitstun > 0) {
+        dummyHitstun--;
+        if (dummyHitstun === 0) dummy.material.color.setHex(0x8338ec);
+      }
+
+      document.getElementById('state-text').innerText = `State: ${activeMove ? activeMove.notation + ' - ' + activeMove.name : 'Idle (0)'}`;
+      document.getElementById('frame-text').innerText = `Frame: ${frame} | Clsn1 Hitbox: ${isHitboxActive ? 'ACTIVE' : 'OFF'}`;
+      document.getElementById('hp-text').innerText = `Dummy HP: ${dummyHP}`;
+
+      renderer.render(scene, camera);
+    }, 1000 / 60);
   }
 
-  // 3. FIXED 60 FPS MUGEN TICK LOOP
-  setInterval(() => {
-    const state = MUGEN_STATES[currentState];
-    stateFrame++;
-
-    // Movement on X-axis (2.5D Plane)
-    if (currentState === 0) p1.position.x = Math.max(-4, Math.min(4, p1.position.x + moveVel));
-
-    // Check Active Hitbox Window (Clsn1)
-    const isHitboxActive = stateFrame >= state.activeStart && stateFrame <= state.activeEnd;
-    clsn1Box.material.visible = isHitboxActive;
-    arm.position.x = isHitboxActive ? 0.85 : 0.45;
-
-    // Spawn 3D Projectile on exact MUGEN frame
-    if (state.spawnsProjectile && stateFrame === state.activeStart) {
-      const orb = new THREE.Mesh(new THREE.SphereGeometry(0.35), new THREE.MeshBasicMaterial({ color: 0x00f5d4 }));
-      orb.position.set(p1.position.x + 1, 1.2, 0);
-      scene.add(orb);
-      projectiles.push(orb);
-    }
-
-    // 3D Hitbox Collision Check
-    if (isHitboxActive && !hitRegistered && Math.abs((p1.position.x + 0.9) - dummy.position.x) < 0.8) {
-      hitRegistered = true;
-      dummyHP = Math.max(0, dummyHP - state.damage);
-      dummy.material.color.setHex(0xff0055);
-      setTimeout(() => dummy.material.color.setHex(0x8338ec), 120);
-    }
-
-    // Update Projectiles
-    for (let i = projectiles.length - 1; i >= 0; i--) {
-      projectiles[i].position.x += 0.14;
-      if (Math.abs(projectiles[i].position.x - dummy.position.x) < 0.6) {
-        dummyHP = Math.max(0, dummyHP - 90);
-        dummy.material.color.setHex(0xff0055);
-        setTimeout(() => dummy.material.color.setHex(0x8338ec), 120);
-        scene.remove(projectiles[i]);
-        projectiles.splice(i, 1);
-      }
-    }
-
-    // Return to [Statedef 0] when recovery frames finish
-    if (stateFrame >= state.totalFrames) {
-      currentState = 0;
-      stateFrame = 0;
-      clsn1Box.material.visible = false;
-    }
-
-    document.getElementById("state-text").innerText = `Statedef: ${state.name}`;
-    document.getElementById("frame-text").innerText = `Frame: ${stateFrame}/${state.totalFrames} | Clsn1: ${isHitboxActive ? "ACTIVE" : "OFF"}`;
-    document.getElementById("hp-text").innerText = `Dummy HP: ${dummyHP}`;
-    renderer.render(scene, camera);
-  }, 1000 / 60);
+  initGame();
 </script>
 </body>
 </html>
