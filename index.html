@@ -3,37 +3,49 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-<title>3D Tekken / MUGEN Fighter Mashup</title>
+<title>3D Tekken / MUGEN Mobile Demo</title>
 <style>
   html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #1a1a2e; font-family: monospace; color: #fff; }
   canvas { display: block; width: 100vw; height: 100vh; }
   #hud { position: absolute; top: 12px; left: 12px; background: rgba(0,0,0,0.75); padding: 10px 14px; border: 1px solid #444; border-radius: 6px; pointer-events: none; z-index: 10; font-size: 13px; line-height: 1.4; }
-  #error-box { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background: #900; color: #fff; padding: 16px; border-radius: 8px; display: none; z-index: 99; max-width: 85%; }
-  #controls { position: absolute; bottom: 18px; width: 100%; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; z-index: 10; }
-  button { padding: 12px 14px; font-size: 13px; font-weight: bold; background: #e63946; color: white; border: none; border-radius: 6px; touch-action: manipulation; }
-  button:active { background: #a8202b; }
+  #error-box { position: absolute; top: 45%; left: 50%; transform: translate(-50%, -50%); background: #900; color: #fff; padding: 16px; border-radius: 8px; display: none; z-index: 99; max-width: 85%; }
+  #controls { position: absolute; bottom: 18px; left: 0; width: 100%; display: flex; flex-direction: column; align-items: center; gap: 10px; z-index: 10; }
+  .btn-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+  button { padding: 14px 16px; font-size: 14px; font-weight: bold; background: #e63946; color: white; border: none; border-radius: 8px; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+  button.move-btn { background: #3a86ff; }
+  button.reset-btn { background: #444; }
+  button:active { opacity: 0.75; transform: scale(0.97); }
 </style>
 </head>
 <body>
 <div id="hud">
-  <div><b>3D TEKKEN / MUGEN PROTOTYPE</b></div>
-  <div id="pad-status">PS Controller: Press any button to connect</div>
+  <div><b>3D TEKKEN / MUGEN MOBILE DEMO</b></div>
   <div id="state-text">State: Idle (0)</div>
   <div id="frame-text">Frame: 0 | Clsn1 Hitbox: OFF</div>
   <div id="hp-text">Dummy HP: 1000</div>
 </div>
 <div id="error-box"></div>
-<div id="controls"></div>
+<div id="controls">
+  <div class="btn-row" id="attack-buttons"></div>
+  <div class="btn-row">
+    <button class="move-btn" id="btn-left">◀ BACK</button>
+    <button class="move-btn" id="btn-right">FWD ▶</button>
+    <button class="reset-btn" id="btn-reset">RESET DUMMY</button>
+  </div>
+</div>
 
-/npm/three@0.128.0/build/three.min.js
+<script src="https://cloudflare.com"></script>
 <script>
-  window.onerror = function(msg, url, line) {
+  function showError(msg) {
     const box = document.getElementById('error-box');
     box.style.display = 'block';
-    box.innerText = 'Error: ' + msg + ' (Line ' + line + ')';
+    box.innerText = 'Error: ' + msg;
+  }
+
+  window.onerror = function(msg, url, line) {
+    showError(msg + ' (Line ' + line + ')');
   };
 
-  // Built-in fallback moveset so the game ALWAYS loads even if moveset.json fails
   const DEFAULT_MOVES = [
     { id: "jab_1", name: "Left Jab", notation: "1", hitLevel: "High", startup: 10, active: 2, recovery: 17, damage: 5, onHit: 8, knockbackX: 0.15, launchY: 0.0, hitbox: { w: 0.8, h: 0.4, d: 0.5, offsetX: 0.9, offsetY: 0.45 } },
     { id: "df_2", name: "Launcher", notation: "df+2", hitLevel: "Mid", startup: 14, active: 3, recovery: 26, damage: 17, onHit: 35, knockbackX: 0.25, launchY: 0.22, hitbox: { w: 0.9, h: 0.6, d: 0.6, offsetX: 0.95, offsetY: 0.1 } },
@@ -42,7 +54,7 @@
 
   async function initGame() {
     if (typeof THREE === 'undefined') {
-      throw new Error('Three.js failed to load from jsDelivr CDN. Check internet connection.');
+      throw new Error('Three.js library failed to load. Check your internet connection and refresh.');
     }
 
     let moves = DEFAULT_MOVES;
@@ -50,18 +62,35 @@
       const res = await fetch('moveset.json?v=' + Date.now());
       if (res.ok) {
         const data = await res.json();
-        if (data && Array.isArray(data.moves)) moves = data.moves;
+        if (data && Array.isArray(data.moves) && data.moves.length > 0) {
+          moves = data.moves;
+        }
       }
-    } catch (e) { /* Use DEFAULT_MOVES silently */ }
+    } catch (e) { /* Silently fall back to DEFAULT_MOVES */ }
 
-    // Build fallback touch buttons (auto-hidden when PS controller connects)
-    const controlsDiv = document.getElementById('controls');
+    // Create mobile attack buttons
+    const attackRow = document.getElementById('attack-buttons');
     moves.forEach(m => {
       const btn = document.createElement('button');
       btn.innerText = `${m.notation} (${m.name})`;
-      btn.onclick = () => triggerMove(m);
-      controlsDiv.appendChild(btn);
+      btn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        triggerMove(m);
+      });
+      attackRow.appendChild(btn);
     });
+
+    // Movement & Reset mobile buttons
+    let moveDir = 0;
+    const btnLeft = document.getElementById('btn-left');
+    const btnRight = document.getElementById('btn-right');
+    btnLeft.addEventListener('pointerdown', (e) => { e.preventDefault(); moveDir = -1; });
+    btnLeft.addEventListener('pointerup', () => { moveDir = 0; });
+    btnLeft.addEventListener('pointerleave', () => { moveDir = 0; });
+
+    btnRight.addEventListener('pointerdown', (e) => { e.preventDefault(); moveDir = 1; });
+    btnRight.addEventListener('pointerup', () => { moveDir = 0; });
+    btnRight.addEventListener('pointerleave', () => { moveDir = 0; });
 
     // 3D Scene Setup
     const scene = new THREE.Scene();
@@ -91,7 +120,7 @@
 
     // Player 1 Fighter (Blue)
     const p1 = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.8, 0.8), new THREE.MeshStandardMaterial({ color: 0x3a86ff }));
-    p1.position.set(-1.6, 0.9, 0);
+    p1.position.set(-1.4, 0.9, 0);
     scene.add(p1);
 
     const arm = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.25, 0.25), new THREE.MeshStandardMaterial({ color: 0xffbe0b }));
@@ -105,11 +134,20 @@
 
     // Training Dummy (Purple)
     const dummy = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.8, 0.8), new THREE.MeshStandardMaterial({ color: 0x8338ec }));
-    dummy.position.set(1.6, 0.9, 0);
+    dummy.position.set(1.2, 0.9, 0);
     scene.add(dummy);
 
     let activeMove = null, frame = 0, hitDone = false, dummyHP = 1000;
     let dummyVelX = 0, dummyVelY = 0, dummyHitstun = 0;
+
+    document.getElementById('btn-reset').addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      dummyHP = 1000;
+      p1.position.x = -1.4;
+      dummy.position.set(1.2, 0.9, 0);
+      dummyVelX = 0;
+      dummyVelY = 0;
+    });
 
     function triggerMove(move) {
       if (activeMove) return;
@@ -121,48 +159,12 @@
       clsn1Box.position.set(hb.offsetX, hb.offsetY, 0);
     }
 
-    // PlayStation Gamepad Polling (Tekken 7 Layout)
-    let prevButtons = [];
-    function pollGamepad() {
-      const pads = navigator.getGamepads ? navigator.getGamepads() : [];
-      const gp = pads[0] || pads[1] || pads[2] || pads[3];
-      if (!gp) return;
-
-      document.getElementById('pad-status').innerText = 'PS Controller: CONNECTED (Tekken 7 Layout)';
-      controlsDiv.style.display = 'none'; // Hide touch buttons when controller is active
-
-      const axX = gp.axes[0] || 0;
-      const axY = gp.axes[1] || 0;
-      const dUp = gp.buttons[12]?.pressed || axY < -0.5;
-      const dDown = gp.buttons[13]?.pressed || axY > 0.5;
-      const dLeft = gp.buttons[14]?.pressed || axX < -0.5;
-      const dRight = gp.buttons[15]?.pressed || axX > 0.5;
-
-      // Move when idle
-      if (!activeMove) {
-        if (dRight) p1.position.x = Math.min(4, p1.position.x + 0.08);
-        if (dLeft) p1.position.x = Math.max(-4, p1.position.x - 0.08);
-      }
-
-      // Just-pressed face buttons: 0=Square(1), 3=Triangle(2), 1=Cross(3), 2=Circle(4)
-      const justPressed = (idx) => gp.buttons[idx]?.pressed && !prevButtons[idx];
-      let notation = null;
-
-      if (justPressed(0)) notation = '1'; // Square
-      if (justPressed(3)) notation = dDown && dRight ? 'df+2' : '2'; // Triangle / df+2
-      if (justPressed(2)) notation = dDown && dLeft ? 'db+4' : '4'; // Circle / db+4
-
-      if (notation) {
-        const found = moves.find(m => m.notation === notation) || moves[0];
-        if (found) triggerMove(found);
-      }
-
-      prevButtons = gp.buttons.map(b => b.pressed);
-    }
-
     // 60 FPS Main Loop
     setInterval(() => {
-      pollGamepad();
+      // Walk when idle
+      if (!activeMove && moveDir !== 0) {
+        p1.position.x = Math.max(-4.0, Math.min(4.0, p1.position.x + moveDir * 0.08));
+      }
 
       let isHitboxActive = false;
       if (activeMove) {
@@ -172,7 +174,9 @@
         clsn1Mat.visible = isHitboxActive;
         arm.position.x = isHitboxActive ? 0.85 : 0.45;
 
-        if (isHitboxActive && !hitDone && Math.abs((p1.position.x + 0.9) - dummy.position.x) < 1.1) {
+        // Check 3D hitbox overlap against dummy
+        const hitboxCenterX = p1.position.x + (activeMove.hitbox ? activeMove.hitbox.offsetX : 0.9);
+        if (isHitboxActive && !hitDone && Math.abs(hitboxCenterX - dummy.position.x) < 1.1) {
           hitDone = true;
           dummyHP = Math.max(0, dummyHP - activeMove.damage);
           dummyVelX = activeMove.knockbackX || 0.15;
@@ -194,7 +198,10 @@
       if (dummy.position.y > 0.9 || dummyVelY > 0) {
         dummy.position.y += dummyVelY;
         dummyVelY -= 0.015;
-        if (dummy.position.y <= 0.9) { dummy.position.y = 0.9; dummyVelY = 0; }
+        if (dummy.position.y <= 0.9) {
+          dummy.position.y = 0.9;
+          dummyVelY = 0;
+        }
       }
       if (dummyHitstun > 0) {
         dummyHitstun--;
@@ -209,7 +216,7 @@
     }, 1000 / 60);
   }
 
-  initGame();
+  initGame().catch(err => showError(err.message));
 </script>
 </body>
 </html>
