@@ -16,7 +16,7 @@ button{padding:11px 13px;font:bold 12px monospace;background:#e63946;color:#fff;
 </style>
 </head>
 <body>
-<div id="hud"><b>T7 KAZUYA 3D</b><div id="mdl">GLB: Checking...</div><div id="mvs">JSON: Checking...</div><div id="st">Idle</div><div id="fr">Frame: 0</div><div id="hp">Dummy HP: 1000</div></div>
+<div id="hud"><b>T7 KAZUYA 3D</b><div id="mdl">GLB: Checking...</div><div id="stage">Stage: Checking...</div><div id="mvs">JSON: Checking...</div><div id="st">Idle</div><div id="fr">Frame: 0</div><div id="hp">Dummy HP: 1000</div></div>
 <div id="err"></div>
 <div id="ui"><div class="row" id="atk"></div><div class="row"><button class="mv" id="bl">◀ BACK</button><button class="mv" id="br">FWD ▶</button><button class="mv" id="jp">JUMP</button><button class="rst" id="rs">RESET</button></div></div>
 <script>
@@ -108,7 +108,7 @@ async function start(){
  }catch(e){jMsg='JSON Err: '+e.message}
  document.getElementById('mvs').innerText=jMsg;
  const atk=document.getElementById('atk');
- moves.forEach((m,i)=>{const b=document.createElement('button');b.innerText=m.notation;b.title=m.name;b.onpointerdown=e=>{e.preventDefault();beginAttack(m,i)};atk.appendChild(b);});
+ moves.forEach((m,i)=>{const b=document.createElement('button');b.innerText=m.notation;b.title=m.name;b.ontouchstart=e=>{e.preventDefault();beginAttack(m,i)};b.onpointerdown=e=>{if(e.pointerType==='touch')return;e.preventDefault();beginAttack(m,i)};atk.appendChild(b);});
  let dir=0;const bnd=(i,v)=>{const b=document.getElementById(i);b.onpointerdown=e=>{e.preventDefault();if(cur)finishAttack();dir=v};b.onpointerup=b.onpointerleave=()=>dir=0};bnd('bl',-1);bnd('br',1);
  let jumpVelocity=0,jumping=false;
  const jump=()=>{if(cur)finishAttack();if(!jumping){jumping=true;jumpVelocity=.2}};
@@ -117,13 +117,22 @@ async function start(){
  const cam=new THREE.PerspectiveCamera(48,innerWidth/innerHeight,.1,100);cam.position.set(0,2.1,6.5);cam.lookAt(0,1,0);
  const ren=new THREE.WebGLRenderer({antialias:true});ren.setSize(innerWidth,innerHeight);document.body.appendChild(ren.domElement);
  onresize=()=>{cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();ren.setSize(innerWidth,innerHeight)};
- const dl=new THREE.DirectionalLight(0xffffff,1.5);dl.position.set(4,10,6);sc.add(dl,new THREE.AmbientLight(0x8080a0,1.2),new THREE.GridHelper(20,20,0x555588,0x25253d));
+ const dl=new THREE.DirectionalLight(0xffffff,1.5);dl.position.set(4,10,6);const grid=new THREE.GridHelper(20,20,0x555588,0x25253d);sc.add(dl,new THREE.AmbientLight(0x8080a0,1.2),grid);
+ const loader=THREE.GLTFLoader?new THREE.GLTFLoader():null;
+ if(loader){
+  loader.load('map.glb?v='+Date.now(),gltf=>{
+   const stage=gltf.scene;stage.scale.setScalar(.3);stage.updateMatrixWorld(true);
+   const floor=stage.getObjectByName('Ground_Base_0');
+   if(floor){const bounds=new THREE.Box3().setFromObject(floor);stage.position.y=-bounds.max.y}
+   sc.add(stage);sc.remove(grid);document.getElementById('stage').innerText='Stage: Loaded (map.glb)';
+  },undefined,err=>{document.getElementById('stage').innerText='Stage Err: '+(err?.message||'map.glb not found');});
+ }
  const p1Root=new THREE.Group();p1Root.position.set(-1.3,0,0);sc.add(p1Root);
  const hbM=new THREE.MeshBasicMaterial({color:0xff2a55,wireframe:true,visible:false}),hbB=new THREE.Mesh(new THREE.BoxGeometry(1,1,1),hbM);p1Root.add(hbB);
  let p1Rig=boxRig({s:0xe8b88a,t:0xe8b88a,p:0xf8f9fa,b:0x111111,g:0xd90429});p1Root.add(p1Rig.g);
- let mixer=null,clips=[],bones={},locomotionAction=null,attackActions=[],attackAction=null;
- if(THREE.GLTFLoader){
-  new THREE.GLTFLoader().load('fighter.glb?v='+Date.now(),gltf=>{
+ let mixer=null,clips=[],bones={},locomotionAction=null,attackActions=[],gltfAttackActions=[],attackAction=null,animationState='IDLE';
+ if(loader){
+  loader.load('fighter.glb?v='+Date.now(),gltf=>{
    p1Root.remove(p1Rig.g);const m=gltf.scene;
    const box=new THREE.Box3().setFromObject(m),sz=box.getSize(new THREE.Vector3());
    const scale=1.85/Math.max(sz.y,.01);m.scale.setScalar(scale);m.position.y=-box.min.y*scale;m.rotation.y=Math.PI/2;
@@ -136,16 +145,27 @@ async function start(){
    mixer.addEventListener('finished',e=>{if(e.action===attackAction)finishAttack()});
    const attackClips=moves.map((move,i)=>makeAttackClip(move,bones,i));
    attackActions=attackClips.map(clip=>mixer.clipAction(clip));
+   const normalizeName=value=>String(value||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+   gltfAttackActions=moves.map(move=>{
+    const keys=[move.id,move.name,move.notation].map(normalizeName).filter(key=>key.length>1);
+    const clip=clips.find(candidate=>{
+     const name=normalizeName(candidate.name);
+     return !/idle|locomotion|harpybody/.test(name)&&keys.some(key=>name===key||name.endsWith(key));
+    });
+    return clip?mixer.clipAction(clip):null;
+   });
    console.info('Looping locomotion clip:',locomotionClip.name,'; procedural attack clips:',attackActions.length,'; retargeted rig bones:',Object.keys(bones).length);
    document.getElementById('mdl').innerText='GLB: Loaded ('+clips.length+' clips)';
   },undefined,err=>{document.getElementById('mdl').innerText='GLB Err: '+(err?.message||'fighter.glb not found');});
- }else document.getElementById('mdl').innerText='GLB: Loader missing';
+ }else{document.getElementById('mdl').innerText='GLB: Loader missing';document.getElementById('stage').innerText='Stage: Loader missing';}
  const p2=boxRig({s:0xd8a47f,t:0x3c096c,p:0x240046,b:0xffbe0b,g:0x7b2cbf});p2.g.position.set(1.2,0,0);p2.g.rotation.y=Math.PI;sc.add(p2.g);
  let cur=null,fr=0,hit=false,hp=1000,vx=0,vy=0,rt=0,ck=0,attackCleanup=null,attackCleanupTime=0;
  const beginAttack=(move,index)=>{
-  if(!attackActions[index])return;
+  const next=gltfAttackActions[index]||attackActions[index];
+  if(!next)return;
+  animationState='ATTACK';
   cur=move;fr=0;hit=false;hbM.visible=false;hbB.scale.set(move.hb.w,move.hb.h,move.hb.d);hbB.position.set(move.hb.x,move.hb.y,0);
-  const previous=attackAction,next=attackActions[index];
+  const previous=attackAction;
   if(attackCleanup){attackCleanup.stop();attackCleanup=null}
   if(locomotionAction){locomotionAction.stopFading();locomotionAction.fadeOut(.12)}
   next.stopFading();next.reset();next.setLoop(THREE.LoopOnce,1);next.clampWhenFinished=true;next.setEffectiveWeight(0);next.setEffectiveTimeScale(1);next.play();next.fadeIn(.12);
@@ -153,6 +173,7 @@ async function start(){
   attackAction=next;
  };
  const finishAttack=()=>{
+  animationState='IDLE';
   if(attackAction){
    if(locomotionAction){locomotionAction.stopFading();locomotionAction.setEffectiveWeight(0);locomotionAction.play();locomotionAction.fadeIn(.12)}
    attackAction.stopFading();attackAction.fadeOut(.12);attackCleanup=attackAction;attackCleanupTime=0;attackAction=null;
@@ -166,8 +187,10 @@ async function start(){
   ck++;
   playerVelocityX=(!cur&&dir)?dir*WALK_SPEED*60:0;
   if(locomotionAction){
-   const moving=playerVelocityX!==0,pace=(moving?Math.abs(playerVelocityX)*.12:0)+(jumping?.25:0);
-   locomotionAction.timeScale=cur?1:(moving||jumping?Math.max(1,Math.min(1.65,1+pace)):1);
+   if(animationState==='IDLE'){
+    const moving=playerVelocityX!==0,pace=(moving?Math.abs(playerVelocityX)*.12:0)+(jumping?.25:0);
+    locomotionAction.timeScale=moving||jumping?Math.max(1,Math.min(1.65,1+pace)):1;
+   }
   }
   if(mixer)mixer.update(1/60);
   if(attackCleanup&&(attackCleanupTime+=1/60)>=.12){attackCleanup.stop();attackCleanup=null}
