@@ -213,7 +213,7 @@ async function start(){
  const p2=boxRig({s:0xd8a47f,t:0x3c096c,p:0x240046,b:0xffbe0b,g:0x7b2cbf});p2.g.position.set(1.2,0,0);p2.g.rotation.y=Math.PI;sc.add(p2.g);
  let cur=null,fr=0,hit=false,hp=1000,vx=0,vy=0,rt=0,ck=0,attackCleanup=null,attackCleanupTime=0;
  let isAttacking=false,attackMotionElapsed=0,attackMotionBaseX=0,attackMotionDirection=1;
- const restoreIdleWeight=()=>{if(idleAction){idleAction.stopFading();idleAction.setEffectiveWeight(1);idleAction.play()}};
+ const restoreIdleWeight=()=>{if(idleAction){idleAction.stopFading();idleAction.setEffectiveWeight(0);idleAction.play();idleAction.fadeIn(.12)}};
  const beginAttack=(move,index)=>{
   if(isAttacking)p1Root.position.x=attackMotionBaseX;
   const next=fbxAttackActions[index]||gltfAttackActions[index]||attackActions[index]||null;
@@ -224,7 +224,7 @@ async function start(){
   cur=move;fr=0;hit=false;hbM.visible=false;hbB.scale.set(move.hb.w,move.hb.h,move.hb.d);hbB.position.set(move.hb.x,move.hb.y,0);
   const previous=attackAction;
   if(attackCleanup){attackCleanup.stop();attackCleanup=null}
-  if(idleAction){idleAction.stopFading();idleAction.setEffectiveWeight(0)}
+  if(idleAction){idleAction.stopFading();idleAction.fadeOut(.12)}
   if(next){next.stopFading();next.reset();next.setLoop(THREE.LoopOnce,1);next.clampWhenFinished=true;next.setEffectiveWeight(1);next.setEffectiveTimeScale(1);next.play()}
   if(previous&&previous!==next){previous.stopFading();previous.fadeOut(.12);attackCleanup=previous;attackCleanupTime=0}
   attackAction=next;
