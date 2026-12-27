@@ -6,26 +6,31 @@
 <title>Kazuya 3D GLB + T7</title>
 <style>
 html,body{margin:0;height:100%;overflow:hidden;background:#161625;font:12px monospace;color:#fff}
-#hud{position:fixed;top:10px;left:10px;background:#000b;padding:8px 12px;border:1px solid #444;border-radius:6px;pointer-events:none;z-index:10;max-width:88%}
-#err{position:fixed;top:40%;left:50%;transform:translate(-50%,-50%);background:#900;padding:12px;border-radius:8px;display:none;z-index:99}
-#ui{position:fixed;bottom:14px;width:100%;display:flex;flex-direction:column;align-items:center;gap:8px;z-index:999}
-.row{display:flex;flex-wrap:wrap;justify-content:center;gap:6px}
-#atk{max-height:35vh;overflow-y:auto}
-button{position:relative;z-index:999;padding:11px 13px;font:bold 12px monospace;background:#e63946;color:#fff;border:0;border-radius:8px;touch-action:manipulation}
+#hud{position:fixed;top:8px;left:8px;background:#0009;padding:5px 8px;border:1px solid #4448;border-radius:6px;pointer-events:none;z-index:10;max-width:72vw;font-size:10px}
+#err{position:fixed;top:40%;left:50%;transform:translate(-50%,-50%);background:#900;padding:12px;border-radius:8px;display:none;z-index:99;pointer-events:none}
+#ui{position:fixed;inset:0;z-index:100;pointer-events:none}
+.row{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;pointer-events:none}
+#atk{position:fixed;right:14px;bottom:14px;display:grid;grid-template-columns:repeat(2,46px);grid-auto-rows:46px;gap:8px;width:max-content;max-height:calc(100vh - 28px);overflow-y:auto;overscroll-behavior:contain;pointer-events:none}
+#controls{position:fixed;left:14px;bottom:14px;justify-content:flex-start;pointer-events:none}
+button{position:relative;z-index:100;padding:8px;font:bold 12px monospace;background:rgba(20,20,20,.55);color:#fff;border:1px solid #ffffff55;border-radius:8px;touch-action:manipulation;pointer-events:auto}
 .mv{background:#3a86ff}.rst{background:#444}
-#debug{position:fixed;top:125px;left:10px;z-index:1000;max-width:min(80vw,480px);max-height:24vh;overflow:auto;padding:8px 10px;border:1px solid #4aa3ff;border-radius:6px;background:#050816e8;color:#bde3ff;white-space:pre-wrap;pointer-events:none}
+#atk button{width:46px;height:46px;padding:2px;border-radius:50%;background:rgba(20,20,20,.55);border:1px solid #ffffff66;font-size:10px;line-height:1.05;overflow:hidden}
+#dbgToggle{position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:1000;font-size:10px;opacity:.5;padding:3px 6px;background:rgba(20,20,20,.55);pointer-events:auto}
+#debug{display:none;position:fixed;top:34px;left:50%;transform:translateX(-50%);z-index:1001;width:min(80vw,480px);max-height:35vh;overflow:auto;padding:8px 10px;border:1px solid #4aa3ff;border-radius:6px;background:#050816e8;color:#bde3ff;white-space:pre-wrap;pointer-events:none}
 </style>
 </head>
 <body>
 <div id="hud"><b>T7 KAZUYA 3D</b><div id="mdl">GLB: Checking...</div><div id="stage">Stage: Checking...</div><div id="mvs">JSON: Checking...</div><div id="st">Idle</div><div id="fr">Frame: 0</div><div id="hp">Dummy HP: 1000</div></div>
 <div id="debug">Animation clips: waiting for fighter...</div>
+<button id="dbgToggle" type="button" aria-expanded="false">DBG</button>
 <div id="err"></div>
-<div id="ui"><div class="row" id="atk"></div><div class="row"><button class="mv" id="bl">◀ BACK</button><button class="mv" id="br">FWD ▶</button><button class="mv" id="jp">JUMP</button><button class="rst" id="rs">RESET</button></div></div>
+<div id="ui"><div id="atk"></div><div class="row" id="controls"><button class="mv" id="bl">◀ BACK</button><button class="mv" id="br">FWD ▶</button><button class="mv" id="jp">JUMP</button><button class="rst" id="rs">RESET</button></div></div>
 <script>
 const showErr=m=>{const e=document.getElementById('err');e.style.display='block';e.innerText='Error: '+m};
 window.onerror=(m,u,l)=>showErr(m+' (L'+l+')');
 const debugState={status:'GLB Loading...',clips:'Animation clips: waiting for fighter...',bones:'GLB bones: waiting for fighter...',attack:'Attack: none'};
 const updateDebug=()=>{document.getElementById('debug').innerText=debugState.status+'\n'+debugState.clips+'\n'+debugState.bones+'\n'+debugState.attack};
+document.getElementById('dbgToggle').onpointerdown=e=>{e.preventDefault();const debug=document.getElementById('debug'),open=debug.style.display!=='block';debug.style.display=open?'block':'none';e.currentTarget.setAttribute('aria-expanded',String(open))};
 let loadJinAnimations=null;
 const FB=[
  {name:"1 (Jab)",notation:"1",startup:10,active:2,recovery:17,dmg:5,hit:12,kx:.14,ly:0,hb:{w:.9,h:.38,d:.5,x:.95,y:1.48}},
@@ -113,7 +118,7 @@ async function start(){
  }catch(e){jMsg='JSON Err: '+e.message}
  document.getElementById('mvs').innerText=jMsg;
  const atk=document.getElementById('atk');
- moves.forEach((m,i)=>{const b=document.createElement('button');b.innerText=m.notation;b.title=m.name;b.onpointerdown=e=>{e.preventDefault();beginAttack(m,i)};atk.appendChild(b);});
+ moves.forEach((m,i)=>{const b=document.createElement('button');b.innerText=String(m.notation||m.name||i+1).slice(0,5);b.title=m.name;b.onpointerdown=e=>{e.preventDefault();beginAttack(m,i)};atk.appendChild(b);});
  let dir=0;const bnd=(i,v)=>{const b=document.getElementById(i);b.onpointerdown=e=>{e.preventDefault();if(cur)finishAttack();dir=v};b.onpointerup=b.onpointerleave=()=>dir=0};bnd('bl',-1);bnd('br',1);
  let jumpVelocity=0,jumping=false;
  const jump=()=>{if(cur)finishAttack();if(!jumping){jumping=true;jumpVelocity=.2}};
