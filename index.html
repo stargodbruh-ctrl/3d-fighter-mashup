@@ -24,8 +24,9 @@ button{position:relative;z-index:999;padding:11px 13px;font:bold 12px monospace;
 <script>
 const showErr=m=>{const e=document.getElementById('err');e.style.display='block';e.innerText='Error: '+m};
 window.onerror=(m,u,l)=>showErr(m+' (L'+l+')');
-const debugState={clips:'Animation clips: waiting for fighter...',bones:'GLB bones: waiting for fighter...',attack:'Attack: none'};
-const updateDebug=()=>{document.getElementById('debug').innerText=debugState.clips+'\n'+debugState.bones+'\n'+debugState.attack};
+const debugState={status:'GLB Loading...',clips:'Animation clips: waiting for fighter...',bones:'GLB bones: waiting for fighter...',attack:'Attack: none'};
+const updateDebug=()=>{document.getElementById('debug').innerText=debugState.status+'\n'+debugState.clips+'\n'+debugState.bones+'\n'+debugState.attack};
+let loadJinAnimations=null;
 const FB=[
  {name:"1 (Jab)",notation:"1",startup:10,active:2,recovery:17,dmg:5,hit:12,kx:.14,ly:0,hb:{w:.9,h:.38,d:.5,x:.95,y:1.48}},
  {name:"df+2",notation:"df+2",startup:14,active:3,recovery:26,dmg:14,hit:38,kx:.24,ly:.26,hb:{w:.95,h:.7,d:.6,x:.95,y:1.05}},
@@ -150,6 +151,7 @@ async function start(){
    const locomotionClip=clips.find(clip=>clip.name==='harpy_body.nx3Action');
    if(!locomotionClip||!locomotionClip.tracks.length)throw new Error('Required locomotion clip harpy_body.nx3Action is missing or empty');
    idleAction=mixer.clipAction(locomotionClip);idleAction.setLoop(THREE.LoopRepeat,Infinity);idleAction.play();
+   debugState.status='GLB Loaded';
    debugState.clips='GLB animation clips:\n'+(clips.length?clips.map(clip=>clip.name).join('\n'):'(none)')+'\nFBX animation clips: loading...';
    debugState.bones='GLB bones:\n'+(Object.keys(bones).length?Object.keys(bones).join('\n'):'(none)');
    updateDebug();
@@ -165,8 +167,19 @@ async function start(){
     });
     return clip?mixer.clipAction(clip):null;
    });
-   if(THREE.FBXLoader){
-    new THREE.FBXLoader().load('./jin_moves.fbx?v='+Date.now(),fbx=>{
+   loadJinAnimations=()=>{
+    if(!THREE.FBXLoader)return;
+    const manager=new THREE.LoadingManager();
+    const transparentTexture='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    manager.setURLModifier(url=>/\.fbx(?:[?#]|$)/i.test(url)?url:transparentTexture);
+    manager.onError=url=>{
+     debugState.status='FBX Error: Failed to load texture resource '+url;updateDebug();
+    };
+    const fbxLoader=new THREE.FBXLoader(manager);
+    fbxLoader.setResourcePath('');
+    debugState.status='GLB Loaded; loading Jin FBX animations...';updateDebug();
+    const fbxUrl='./jin_moves.fbx?v='+Date.now();
+    fbxLoader.load(fbxUrl,fbx=>{
      const targetBones=new Set(Object.keys(bones));
      const retargetTrack=track=>{
       const dot=track.name.lastIndexOf('.');
@@ -196,35 +209,36 @@ async function start(){
       });
       return mixer.clipAction(matching||fbxClips[index%fbxClips.length]);
      });
+     debugState.status='GLB Loaded | FBX Loaded: '+sourceClips.length+' clips';
      debugState.clips='GLB animation clips:\n'+(clips.length?clips.map(clip=>clip.name).join('\n'):'(none)')+'\nJin FBX animation clips:\n'+(sourceClips.length?sourceClips.map(clip=>clip.name).join('\n'):'(none)')+'\nRetargeted clips with matching bones: '+fbxClips.length;
      updateDebug();
      console.info('Retargeted Jin FBX animation clips:',fbxClips.map(clip=>clip.name),'to GLB bones:',Array.from(targetBones));
     },undefined,error=>{
-     debugState.clips+='\nJin FBX load error: '+(error?.message||'jin_moves.fbx not found');updateDebug();
+     const reason=error?.message||error?.target?.statusText||(error?.target?.status?'HTTP '+error.target.status:(error?.type||'Network error')+' loading '+fbxUrl);
+     debugState.status='FBX Error: '+reason;updateDebug();
      console.error('Failed to load Jin FBX animations',error);
     });
-   }else{
-    debugState.clips+='\nJin FBX loader unavailable';updateDebug();
-   }
+   };
+   if(THREE.FBXLoader)loadJinAnimations();
    console.info('Looping locomotion clip:',locomotionClip.name,'; procedural attack clips:',attackActions.length,'; retargeted rig bones:',Object.keys(bones).length);
    document.getElementById('mdl').innerText='GLB: Loaded ('+clips.length+' clips)';
-  },undefined,err=>{document.getElementById('mdl').innerText='GLB Err: '+(err?.message||'fighter.glb not found');});
+  },undefined,err=>{debugState.status='GLB Error: '+(err?.message||'fighter.glb not found');updateDebug();document.getElementById('mdl').innerText='GLB Err: '+(err?.message||'fighter.glb not found');});
  }else{document.getElementById('mdl').innerText='GLB: Loader missing';document.getElementById('stage').innerText='Stage: Loader missing';}
  const p2=boxRig({s:0xd8a47f,t:0x3c096c,p:0x240046,b:0xffbe0b,g:0x7b2cbf});p2.g.position.set(1.2,0,0);p2.g.rotation.y=Math.PI;sc.add(p2.g);
  let cur=null,fr=0,hit=false,hp=1000,vx=0,vy=0,rt=0,ck=0,attackCleanup=null,attackCleanupTime=0;
- let isAttacking=false,attackMotionElapsed=0,attackMotionBaseX=0,attackMotionDirection=1;
- const restoreIdleWeight=()=>{if(idleAction){idleAction.stopFading();idleAction.setEffectiveWeight(0);idleAction.play();idleAction.fadeIn(.12)}};
+ let isAttacking=false,attackMotionActive=false,attackMotionElapsed=0,attackMotionBaseX=0,attackMotionDirection=1;
+ const restoreIdleWeight=()=>{if(idleAction){idleAction.stopFading();idleAction.play();idleAction.setEffectiveWeight(1)}};
  const beginAttack=(move,index)=>{
   if(isAttacking)p1Root.position.x=attackMotionBaseX;
   const next=fbxAttackActions[index]||gltfAttackActions[index]||attackActions[index]||null;
   const clipName=next?next.getClip().name:'procedural lunge';
   debugState.attack='Attack tapped: '+move.notation+' ('+move.name+') | '+clipName;updateDebug();
-  isAttacking=true;attackMotionElapsed=0;attackMotionBaseX=p1Root.position.x;attackMotionDirection=p2.g.position.x>=p1Root.position.x?1:-1;
+  isAttacking=true;attackMotionActive=true;attackMotionElapsed=0;attackMotionBaseX=p1Root.position.x;attackMotionDirection=p2.g.position.x>=p1Root.position.x?1:-1;
   animationState='ATTACK';
   cur=move;fr=0;hit=false;hbM.visible=false;hbB.scale.set(move.hb.w,move.hb.h,move.hb.d);hbB.position.set(move.hb.x,move.hb.y,0);
   const previous=attackAction;
   if(attackCleanup){attackCleanup.stop();attackCleanup=null}
-  if(idleAction){idleAction.stopFading();idleAction.fadeOut(.12)}
+  if(idleAction){idleAction.stopFading();idleAction.play();idleAction.setEffectiveWeight(0)}
   if(next){next.stopFading();next.reset();next.setLoop(THREE.LoopOnce,1);next.clampWhenFinished=true;next.setEffectiveWeight(1);next.setEffectiveTimeScale(1);next.play()}
   if(previous&&previous!==next){previous.stopFading();previous.fadeOut(.12);attackCleanup=previous;attackCleanupTime=0}
   attackAction=next;
@@ -232,12 +246,16 @@ async function start(){
  const finishAttack=()=>{
   animationState='IDLE';
   if(attackAction){
-   attackAction.stopFading();attackAction.fadeOut(.12);attackCleanup=attackAction;attackCleanupTime=0;attackAction=null;
+   attackAction.stopFading();attackAction.stop();attackAction=null;
   }
-  if(!isAttacking)restoreIdleWeight();
+  isAttacking=false;
+  attackMotionActive=false;
+  p1Root.position.x=attackMotionBaseX;
+  attackMotionElapsed=.4;
+  restoreIdleWeight();
   cur=null;fr=0;hbM.visible=false;
  };
- document.getElementById('rs').onpointerdown=e=>{e.preventDefault();hp=1000;p1Root.position.set(-1.3,0,0);p2.g.position.set(1.2,0,0);rt=0;vx=vy=jumpVelocity=0;jumping=false;if(cur)finishAttack();isAttacking=false;attackMotionElapsed=0;restoreIdleWeight()};
+ document.getElementById('rs').onpointerdown=e=>{e.preventDefault();hp=1000;p1Root.position.set(-1.3,0,0);p2.g.position.set(1.2,0,0);rt=0;vx=vy=jumpVelocity=0;jumping=false;if(cur)finishAttack();isAttacking=false;attackMotionActive=false;attackMotionElapsed=0;restoreIdleWeight()};
  document.addEventListener('keydown',e=>{if(e.code==='Space'){e.preventDefault();jump()}});
  let playerVelocityX=0;
  setInterval(()=>{
@@ -252,10 +270,11 @@ async function start(){
   if(mixer)mixer.update(1/60);
   if(attackCleanup&&(attackCleanupTime+=1/60)>=.12){attackCleanup.stop();attackCleanup=null}
   let attackPose=0;
-  if(isAttacking){
+  if(attackMotionActive){
    attackMotionElapsed=Math.min(.4,attackMotionElapsed+1/60);
    attackPose=Math.sin(Math.PI*attackMotionElapsed/.4);
    p1Root.position.x=attackMotionBaseX+attackMotionDirection*.55*attackPose;
+   if(attackMotionElapsed>=.4){attackMotionActive=false;p1Root.position.x=attackMotionBaseX}
   }
   if(jumping){p1Root.position.y+=jumpVelocity;jumpVelocity-=.012;if(p1Root.position.y<=0){p1Root.position.y=0;jumpVelocity=0;jumping=false}}
   if(!cur){
@@ -268,13 +287,12 @@ async function start(){
    if(act&&!hit&&Math.abs((p1Root.position.x+cur.hb.x)-p2.g.position.x)<1.15){hit=true;hp=Math.max(0,hp-cur.dmg);vx=cur.kx;vy=cur.ly;rt=cur.hit}
    if(fr>=tot&&!attackAction)finishAttack();
   }
-  if(isAttacking){
+  if(attackPose>0){
    const rotateBone=(name,x,y,z)=>{const bone=bones[name];if(bone)bone.quaternion.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(x*attackPose,y*attackPose,z*attackPose)))};
    rotateBone('Bip001-Spine_04',-.2,0,.12);
    rotateBone('Bip001-Spine2_06',-.12,.08,0);
    rotateBone('Bip001-L-UpperArm_09',-.8,0,.18);
    rotateBone('Bip001-R-UpperArm_022',-.38,0,-.12);
-   if(attackMotionElapsed>=.4){isAttacking=false;p1Root.position.x=attackMotionBaseX;restoreIdleWeight()}
   }
   p2.g.position.x=Math.min(4.2,p2.g.position.x+vx);vx*=.85;
   if(p2.g.position.y>0||vy>0){p2.g.position.y+=vy;vy-=.015;if(p2.g.position.y<=0){p2.g.position.y=0;vy=0}}
@@ -287,7 +305,12 @@ async function start(){
 }
 const addS=u=>new Promise((res,rej)=>{const s=document.createElement('script');s.src=u;s.onload=res;s.onerror=rej;document.head.appendChild(s);});
 const h1='https://'+'cdn'+'.jsdelivr'+'.net'+'/npm/three@0.128.0/';
-addS(h1+'build/three.min.js').then(()=>addS(h1+'examples/js/loaders/GLTFLoader.js').catch(()=>{})).then(()=>addS(h1+'examples/js/loaders/FBXLoader.js').catch(e=>console.warn('FBXLoader unavailable',e))).then(()=>start()).catch(e=>showErr(e.message));
+addS(h1+'build/three.min.js').then(()=>addS(h1+'examples/js/loaders/GLTFLoader.js').catch(()=>{})).then(()=>{
+ start().catch(e=>showErr(e.message));
+ addS(h1+'examples/js/loaders/FBXLoader.js').then(()=>{if(loadJinAnimations)loadJinAnimations()}).catch(e=>{
+  debugState.status='FBX Error: FBXLoader unavailable: '+(e?.message||String(e));updateDebug();console.error('FBXLoader unavailable',e);
+ });
+}).catch(e=>showErr(e.message));
 </script>
 </body>
 </html>
