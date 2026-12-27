@@ -81,7 +81,7 @@ function makeAttackClip(m,bones,i){
  ];
  const tracks=poses.map(([name,angles])=>{
   const bone=bones[name];
-  if(!bone)return null;
+  if(!bone)throw new Error('Attack track bone not found: '+name);
   const values=[];
   for(const [index,angle] of angles.entries()){
    if(!hasRecovery&&index>3)break;
@@ -90,7 +90,7 @@ function makeAttackClip(m,bones,i){
    values.push(q.x,q.y,q.z,q.w);
   }
   return new THREE.QuaternionKeyframeTrack(name+'.quaternion',times,values);
- }).filter(Boolean);
+ });
  return new THREE.AnimationClip('Attack_'+i+'_'+m.notation,duration,tracks);
 }
 async function start(){
@@ -107,7 +107,7 @@ async function start(){
  }catch(e){jMsg='JSON Err: '+e.message}
  document.getElementById('mvs').innerText=jMsg;
  const atk=document.getElementById('atk');
- moves.forEach((m,i)=>{const b=document.createElement('button');b.innerText=m.notation;b.title=m.name;b.onpointerdown=e=>{e.preventDefault();if(!cur){cur=m;fr=0;hit=false;hbM.visible=false;hbB.scale.set(m.hb.w,m.hb.h,m.hb.d);hbB.position.set(m.hb.x,m.hb.y,0);if(mixer&&attackActions[i]){if(attackCleanup){attackCleanup.stop();attackCleanup=null}attackAction=attackActions[i];attackAction.reset();attackAction.setLoop(THREE.LoopOnce,1);attackAction.clampWhenFinished=true;attackAction.play();attackAction.crossFadeFrom(idleAction,.12,false);}}};atk.appendChild(b);});
+ moves.forEach((m,i)=>{const b=document.createElement('button');b.innerText=m.notation;b.title=m.name;b.onpointerdown=e=>{e.preventDefault();if(!cur){cur=m;fr=0;hit=false;hbM.visible=false;hbB.scale.set(m.hb.w,m.hb.h,m.hb.d);hbB.position.set(m.hb.x,m.hb.y,0);if(mixer&&attackActions[i]){if(attackCleanup){attackCleanup.stop();attackCleanup=null}attackAction=attackActions[i];attackAction.reset();attackAction.setLoop(THREE.LoopOnce,1);attackAction.clampWhenFinished=true;attackAction.play();attackAction.crossFadeFrom(locomotionAction,.12,false);}}};atk.appendChild(b);});
  let dir=0;const bnd=(i,v)=>{const b=document.getElementById(i);b.onpointerdown=e=>{e.preventDefault();dir=v};b.onpointerup=b.onpointerleave=()=>dir=0};bnd('bl',-1);bnd('br',1);
  let jumpVelocity=0,jumping=false;
  const jump=()=>{if(!cur&&!jumping){jumping=true;jumpVelocity=.2}};
@@ -120,7 +120,7 @@ async function start(){
  const p1Root=new THREE.Group();p1Root.position.set(-1.3,0,0);sc.add(p1Root);
  const hbM=new THREE.MeshBasicMaterial({color:0xff2a55,wireframe:true,visible:false}),hbB=new THREE.Mesh(new THREE.BoxGeometry(1,1,1),hbM);p1Root.add(hbB);
  let p1Rig=boxRig({s:0xe8b88a,t:0xe8b88a,p:0xf8f9fa,b:0x111111,g:0xd90429});p1Root.add(p1Rig.g);
- let mixer=null,clips=[],bones={},idleAction=null,attackActions=[],attackAction=null;
+ let mixer=null,clips=[],bones={},locomotionAction=null,attackActions=[],attackAction=null;
  if(THREE.GLTFLoader){
   new THREE.GLTFLoader().load('fighter.glb?v='+Date.now(),gltf=>{
    p1Root.remove(p1Rig.g);const m=gltf.scene;
@@ -128,20 +128,21 @@ async function start(){
    const scale=1.85/Math.max(sz.y,.01);m.scale.setScalar(scale);m.position.y=-box.min.y*scale;m.rotation.y=Math.PI/2;
    m.traverse(o=>{if(o.isBone)bones[o.name]=o});
    p1Root.add(m);p1Rig={g:m,isBox:false};
-   if(gltf.animations?.length){
-    mixer=new THREE.AnimationMixer(m);clips=gltf.animations;
-    idleAction=mixer.clipAction(clips[0]);idleAction.setLoop(THREE.LoopRepeat,Infinity);idleAction.play();
-    mixer.addEventListener('finished',e=>{if(e.action===attackAction)finishAttack()});
-    attackActions=moves.map((move,i)=>mixer.clipAction(makeAttackClip(move,bones,i)));
-    console.info('Preset idle clip:',clips[0].name,'; retargeted rig bones:',Object.keys(bones).length);
-   }
+   mixer=new THREE.AnimationMixer(m);clips=gltf.animations||[];
+   const locomotionClip=clips.find(clip=>clip.name==='harpy_body.nx3Action');
+   if(!locomotionClip||!locomotionClip.tracks.length)throw new Error('Required locomotion clip harpy_body.nx3Action is missing or empty');
+   locomotionAction=mixer.clipAction(locomotionClip);locomotionAction.setLoop(THREE.LoopRepeat,Infinity);locomotionAction.play();
+   mixer.addEventListener('finished',e=>{if(e.action===attackAction)finishAttack()});
+   const attackClips=moves.map((move,i)=>makeAttackClip(move,bones,i));
+   attackActions=attackClips.map(clip=>mixer.clipAction(clip));
+   console.info('Looping locomotion clip:',locomotionClip.name,'; procedural attack clips:',attackActions.length,'; retargeted rig bones:',Object.keys(bones).length);
    document.getElementById('mdl').innerText='GLB: Loaded ('+clips.length+' clips)';
   },undefined,err=>{document.getElementById('mdl').innerText='GLB Err: '+(err?.message||'fighter.glb not found');});
  }else document.getElementById('mdl').innerText='GLB: Loader missing';
  const p2=boxRig({s:0xd8a47f,t:0x3c096c,p:0x240046,b:0xffbe0b,g:0x7b2cbf});p2.g.position.set(1.2,0,0);p2.g.rotation.y=Math.PI;sc.add(p2.g);
  let cur=null,fr=0,hit=false,hp=1000,vx=0,vy=0,rt=0,ck=0,attackCleanup=null,attackCleanupTime=0;
  const finishAttack=()=>{
-  if(attackAction){if(idleAction)idleAction.crossFadeFrom(attackAction,.12,false);attackCleanup=attackAction;attackCleanupTime=0;attackAction=null}
+  if(attackAction){if(locomotionAction)locomotionAction.crossFadeFrom(attackAction,.12,false);attackCleanup=attackAction;attackCleanupTime=0;attackAction=null}
   cur=null;fr=0;hbM.visible=false;
  };
  document.getElementById('rs').onpointerdown=e=>{e.preventDefault();hp=1000;p1Root.position.set(-1.3,0,0);p2.g.position.set(1.2,0,0);rt=0;vx=vy=jumpVelocity=0;jumping=false;if(cur)finishAttack()};
