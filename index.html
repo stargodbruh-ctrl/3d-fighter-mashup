@@ -6,7 +6,7 @@
 <title>Kazuya 3D GLB + TKMoveset</title>
 <style>
 html,body{margin:0;height:100%;overflow:hidden;background:#161625;font:12px monospace;color:#fff}
-#hud{position:fixed;top:10px;left:10px;background:#000a;padding:8px 12px;border:1px solid #444;border-radius:6px;pointer-events:none;z-index:10}
+#hud{position:fixed;top:10px;left:10px;background:#000b;padding:8px 12px;border:1px solid #444;border-radius:6px;pointer-events:none;z-index:10;max-width:85%}
 #err{position:fixed;top:40%;left:50%;transform:translate(-50%,-50%);background:#900;padding:12px;border-radius:8px;display:none;z-index:99}
 #ui{position:fixed;bottom:14px;width:100%;display:flex;flex-direction:column;align-items:center;gap:8px;z-index:10}
 .row{display:flex;flex-wrap:wrap;justify-content:center;gap:6px}
@@ -15,7 +15,7 @@ button{padding:11px 13px;font:bold 12px monospace;background:#e63946;color:#fff;
 </style>
 </head>
 <body>
-<div id="hud"><b>T7 KAZUYA 3D PROTOTYPE</b><div id="mdl">Model: Loading...</div><div id="st">Idle</div><div id="fr">Frame: 0</div><div id="hp">Dummy HP: 1000</div></div>
+<div id="hud"><b>T7 KAZUYA 3D</b><div id="mdl">GLB: Checking...</div><div id="mvs">JSON: Checking...</div><div id="st">Idle</div><div id="fr">Frame: 0</div><div id="hp">Dummy HP: 1000</div></div>
 <div id="err"></div>
 <div id="ui"><div class="row" id="atk"></div><div class="row"><button class="mv" id="bl">◀ BACK</button><button class="mv" id="br">FWD ▶</button><button class="rst" id="rs">RESET</button></div></div>
 <script>
@@ -27,13 +27,14 @@ const FALLBACK=[
  {name:"Stature Smash",notation:"db+4",startup:20,active:3,recovery:23,dmg:12,hit:22,kx:.18,ly:.03,hb:{w:1.15,h:.38,d:.6,x:1.05,y:.25}}
 ];
 function parseTK(m,idx){
- const st=m.startup||10,len=m.anim_len||32,act=Math.max(2,Math.min(5,m.active||3));
- const rec=m.recovery||Math.max(12,len-st-act);
+ const st=Number(m.startup)||10,len=Number(m.anim_len)||32,act=Math.max(2,Math.min(5,Number(m.active)||3));
+ const rec=Number(m.recovery)||Math.max(12,len-st-act);
  const hl=String(m.hit_level||m.hitLevel||'Mid').toLowerCase();
  const y=hl.includes('high')?1.48:(hl.includes('low')?.25:1.05);
- const dmg=Math.max(5,Math.min(18,Math.round((m.damage||m.dmg||12)*0.7)));
- const rawName=(m.name||m.notation||('Move_'+idx)).replace(/^t7_KAZUYA_/i,'').slice(0,14);
- return{name:rawName,notation:m.notation||rawName,startup:st,active:act,recovery:rec,dmg,hit:18,kx:.16,ly:hl.includes('launch')?.25:(hl.includes('low')?.03:0),hb:{w:.95,h:.45,d:.55,x:.95,y}};
+ const rawDmg=Number(m.damage||m.dmg||12);
+ const dmg=Math.max(5,Math.min(18,Math.round(rawDmg*0.65)));
+ const label=String(m.notation||m.name||('Move_'+idx)).replace(/^t7_KAZUYA_/i,'').slice(0,12);
+ return{name:label,notation:label,startup:st,active:act,recovery:rec,dmg,hit:18,kx:.16,ly:hl.includes('launch')||hl.includes('cs')?.25:(hl.includes('low')?.03:0),hb:{w:.95,h:.45,d:.55,x:.95,y}};
 }
 function fallbackRig(c){
  const g=new THREE.Group(),mS=new THREE.MeshStandardMaterial({color:c.s}),mT=new THREE.MeshStandardMaterial({color:c.t}),mP=new THREE.MeshStandardMaterial({color:c.p}),mB=new THREE.MeshStandardMaterial({color:c.b}),mG=new THREE.MeshStandardMaterial({color:c.g});
@@ -46,16 +47,26 @@ function fallbackRig(c){
  return{g,pel,ch,lA,rA,lL,rL,isBox:true};
 }
 async function start(){
- let moves=FALLBACK;
- for(const fn of ['kazuya_moves.json','moveset.json']){
-  try{const r=await fetch(fn+'?v='+Date.now());if(r.ok){const d=await r.json();if(d?.moves?.length){
-   const valid=d.moves.filter(m=>(m.damage>0||m.dmg>0)&&(m.startup>0)).slice(0,5);
-   if(valid.length)moves=valid.map(parseTK);break;
-  }}}catch(e){}
- }
+ let moves=FALLBACK,jsonMsg='JSON: Using fallback (kazuya_moves.json not found)';
+ try{
+  const r=await fetch('kazuya_moves.json?v='+Date.now());
+  if(r.ok){
+   const d=await r.json();
+   const arr=Array.isArray(d)?d:(d.moves||[]);
+   const valid=arr.filter(m=>(Number(m.damage||m.dmg)>0)&&(Number(m.startup)>0));
+   if(valid.length){
+    const picks=[valid[0],valid[Math.floor(valid.length*0.15)],valid[Math.floor(valid.length*0.35)],valid[Math.floor(valid.length*0.6)]].filter(Boolean);
+    moves=picks.map(parseTK);
+    jsonMsg='JSON: Loaded '+valid.length+' Kazuya moves';
+   }else{jsonMsg='JSON: File found, 0 attack moves parsed';}
+  }else{jsonMsg='JSON: HTTP '+r.status+' (upload kazuya_moves.json)';}
+ }catch(e){jsonMsg='JSON Err: '+e.message;}
+ document.getElementById('mvs').innerText=jsonMsg;
+
  const atk=document.getElementById('atk');
- moves.forEach(m=>{const b=document.createElement('button');b.innerText=m.notation;b.onpointerdown=e=>{e.preventDefault();if(!cur){cur=m;fr=0;hit=false;hbM.visible=false;hbB.scale.set(m.hb.w,m.hb.h,m.hb.d);hbB.position.set(m.hb.x,m.hb.y,0);if(mixer&&clips.length){mixer.stopAllAction();const ac=mixer.clipAction(clips[moves.indexOf(m)%clips.length]);ac.reset().play();}}};atk.appendChild(b);});
+ moves.forEach((m,i)=>{const b=document.createElement('button');b.innerText=m.notation;b.onpointerdown=e=>{e.preventDefault();if(!cur){cur=m;fr=0;hit=false;hbM.visible=false;hbB.scale.set(m.hb.w,m.hb.h,m.hb.d);hbB.position.set(m.hb.x,m.hb.y,0);if(mixer&&clips.length){mixer.stopAllAction();const ac=mixer.clipAction(clips[i%clips.length]);ac.reset().play();}}};atk.appendChild(b);});
  let dir=0;const bnd=(i,v)=>{const b=document.getElementById(i);b.onpointerdown=e=>{e.preventDefault();dir=v};b.onpointerup=b.onpointerleave=()=>dir=0};bnd('bl',-1);bnd('br',1);
+
  const sc=new THREE.Scene();sc.background=new THREE.Color(0x161625);
  const cam=new THREE.PerspectiveCamera(48,innerWidth/innerHeight,.1,100);cam.position.set(0,2.1,6.5);cam.lookAt(0,1,0);
  const ren=new THREE.WebGLRenderer({antialias:true});ren.setSize(innerWidth,innerHeight);document.body.appendChild(ren.domElement);
@@ -65,18 +76,22 @@ async function start(){
  const hbM=new THREE.MeshBasicMaterial({color:0xff2a55,wireframe:true,visible:false}),hbB=new THREE.Mesh(new THREE.BoxGeometry(1,1,1),hbM);p1Root.add(hbB);
  let p1Rig=fallbackRig({s:0xe8b88a,t:0xe8b88a,p:0xf8f9fa,b:0x111111,g:0xd90429});p1Root.add(p1Rig.g);
  let mixer=null,clips=[],bones={};
+
  if(THREE.GLTFLoader){
-  new THREE.GLTFLoader().load('fighter.glb?v='+Date.now(),gltf=>{
+  const loader=new THREE.GLTFLoader();
+  if(THREE.DRACOLoader){const draco=new THREE.DRACOLoader();draco.setDecoderPath('https://'+'https://gstatic.com');loader.setDRACOLoader(draco);}
+  loader.load('fighter.glb?v='+Date.now(),gltf=>{
    p1Root.remove(p1Rig.g);const m=gltf.scene;
    const box=new THREE.Box3().setFromObject(m),sz=box.getSize(new THREE.Vector3());
    const scale=1.85/Math.max(sz.y,.01);m.scale.setScalar(scale);
    m.position.y=-box.min.y*scale;m.rotation.y=Math.PI/2;
-   m.traverse(o=>{if(o.isBone){const n=o.name.toLowerCase();if(n.includes('leftarm')||n.includes('upperarm_l'))bones.lA=o;if(n.includes('rightarm')||n.includes('upperarm_r'))bones.rA=o;if(n.includes('rightupleg')||n.includes('thigh_r'))bones.rL=o;if(n.includes('spine'))bones.sp=o;}});
+   m.traverse(o=>{if(o.isBone){const n=o.name.toLowerCase();if(n.includes('leftarm')||n.includes('upperarm_l'))bones.lA=o;if(n.includes('rightarm')||n.includes('upperarm_r'))bones.rA=o;if(n.includes('rightupleg')||n.includes('thigh_r'))bones.rL=o;}});
    p1Root.add(m);p1Rig={g:m,isBox:false};
    if(gltf.animations?.length){mixer=new THREE.AnimationMixer(m);clips=gltf.animations;}
-   document.getElementById('mdl').innerText='Model: fighter.glb ('+clips.length+' clips)';
-  },undefined,()=>{document.getElementById('mdl').innerText='Model: Built-in Kazuya Rig';});
- }else{document.getElementById('mdl').innerText='Model: Built-in Kazuya Rig';}
+   document.getElementById('mdl').innerText='GLB: Loaded fighter.glb ('+clips.length+' clips)';
+  },undefined,err=>{document.getElementById('mdl').innerText='GLB Err: '+(err?.message||'fighter.glb not found');});
+ }
+
  const p2=fallbackRig({s:0xd8a47f,t:0x3c096c,p:0x240046,b:0xffbe0b,g:0x7b2cbf});p2.g.position.set(1.2,0,0);p2.g.rotation.y=Math.PI;sc.add(p2.g);
  let cur=null,fr=0,hit=false,hp=1000,vx=0,vy=0,rt=0,ck=0;
  document.getElementById('rs').onpointerdown=e=>{e.preventDefault();hp=1000;p1Root.position.x=-1.3;p2.g.position.set(1.2,0,0);rt=0;vx=vy=0};
@@ -105,9 +120,4 @@ async function start(){
  },1000/60);
 }
 const cdn='https://'+'cdnjs'+'.cloudflare'+'.com'+'/ajax/libs/three.js/r128/';
-const s1=document.createElement('script');s1.src=cdn+'three.min.js';
-s1.onload=()=>{const s2=document.createElement('script');s2.src=cdn+'examples/js/loaders/GLTFLoader.js';s2.onload=()=>start().catch(e=>showErr(e.message));s2.onerror=()=>start().catch(e=>showErr(e.message));document.head.appendChild(s2);};
-s1.onerror=()=>showErr('CDN blocked');document.head.appendChild(s1);
-</script>
-</body>
-</html>
+const loadS=u=>new Promise((res,rej)=>{const s=document.createElement('script');s.src=u;s.onload=res;s.onerror=rej;document.head.appendChild(s);});
