@@ -140,8 +140,7 @@ async function start(){
  document.getElementById('mvs').innerText=jMsg;
 
  const atk=document.getElementById('atk');
-);if(!jumping){jumping=true;jumpVelocity=.2}};
- document.getElementById('jp').onpointerdown=e=>{e.preventDefault();jump()};
+ventDefault();jump()};
  const sc=new THREE.Scene();sc.background=new THREE.Color(0x161625);
  const cam=new THREE.PerspectiveCamera(48,innerWidth/innerHeight,.1,100);cam.position.set(0,2.1,6.5);cam.lookAt(0,1,0);
  const ren=new THREE.WebGLRenderer({antialias:true});ren.setSize(innerWidth,innerHeight);document.body.appendChild(ren.domElement);
