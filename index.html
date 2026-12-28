@@ -25,18 +25,35 @@ button{position:relative;z-index:100;padding:8px;font:bold 12px monospace;backgr
 <button id="dbgToggle" type="button" aria-expanded="false">DBG</button>
 <div id="err"></div>
 <div id="ui"><div id="atk"></div><div class="row" id="controls"><button class="mv" id="bl">◀ BACK</button><button class="mv" id="br">FWD ▶</button><button class="mv" id="jp">JUMP</button><button class="rst" id="rs">RESET</button></div></div>
-<script>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://jsdelivr.net",
+    "three/addons/": "https://jsdelivr.net"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+import { setupRealisticGraphics, applyClearCoatToModel } from './graphicsPipeline.js';
+
 const showErr=m=>{const e=document.getElementById('err');e.style.display='block';e.innerText='Error: '+m};
 window.onerror=(m,u,l)=>showErr(m+' (L'+l+')');
 const debugState={status:'GLB Loading...',clips:'Animation clips: waiting for fighter...',bones:'GLB bones: waiting for fighter...',attack:'Attack: none'};
 const updateDebug=()=>{document.getElementById('debug').innerText=debugState.status+'\n'+debugState.clips+'\n'+debugState.bones+'\n'+debugState.attack};
 document.getElementById('dbgToggle').onpointerdown=e=>{e.preventDefault();const debug=document.getElementById('debug'),open=debug.style.display!=='block';debug.style.display=open?'block':'none';e.currentTarget.setAttribute('aria-expanded',String(open))};
 let loadJinAnimations=null;
+
 const FB=[
  {name:"1 (Jab)",notation:"1",startup:10,active:2,recovery:17,dmg:5,hit:12,kx:.14,ly:0,hb:{w:.9,h:.38,d:.5,x:.95,y:1.48}},
  {name:"df+2",notation:"df+2",startup:14,active:3,recovery:26,dmg:14,hit:38,kx:.24,ly:.26,hb:{w:.95,h:.7,d:.6,x:.95,y:1.05}},
  {name:"db+4",notation:"db+4",startup:20,active:3,recovery:23,dmg:12,hit:22,kx:.18,ly:.03,hb:{w:1.15,h:.38,d:.6,x:1.05,y:.25}}
 ];
+
 function parseT7(m,hcList,i){
  const st=Number(m.first_active_frame||m.startup)||10,last=Number(m.last_active_frame)||(st+2);
  const act=Math.max(1,last-st+1),len=Math.max(st+act,Number(m.anim_max_len||m.anim_len)||(last+16)),rec=len-st-act;
@@ -46,6 +63,7 @@ function parseT7(m,hcList,i){
  const low=lo.includes('db')||lo.includes('d_')||lo.includes('low'),hi=lb==='1'||lo.includes('jab'),lnch=lo.includes('df2')||lo.includes('ewgf')||lo.includes('upper');
  return{name:String(m.name||lb),notation:lb,startup:st,active:act,recovery:rec,dmg,hit:lnch?36:18,kx:lnch?.24:.16,ly:lnch?.25:(low?.03:0),hb:{w:.95,h:.45,d:.55,x:.95,y:hi?1.48:(low?.25:1.05)}};
 }
+
 function boxRig(c){
  const g=new THREE.Group(),mS=new THREE.MeshStandardMaterial({color:c.s}),mT=new THREE.MeshStandardMaterial({color:c.t}),mP=new THREE.MeshStandardMaterial({color:c.p}),mB=new THREE.MeshStandardMaterial({color:c.b}),mG=new THREE.MeshStandardMaterial({color:c.g});
  const pel=new THREE.Group();pel.position.y=.92;g.add(pel);pel.add(new THREE.Mesh(new THREE.BoxGeometry(.46,.22,.28),mP));
@@ -56,6 +74,7 @@ function boxRig(c){
  const lL=lmb(.15,-.06,.12,.19,.85,mP,mS),rL=lmb(-.15,-.06,-.12,.19,.85,mP,mS);pel.add(lL,rL);
  return{g,pel,ch,lA,rA,lL,rL,isBox:true};
 }
+
 function makeAttackClip(m,bones,i){
  const total=m.startup+m.active+m.recovery,duration=total/60;
  const windup=m.startup/60,activeEnd=(m.startup+m.active)/60;
@@ -91,7 +110,7 @@ function makeAttackClip(m,bones,i){
  ];
  const tracks=poses.map(([name,angles])=>{
   const bone=bones[name];
-  if(!bone)throw new Error('Attack track bone not found: '+name);
+  if(!bone)return null;
   const values=[];
   for(const [index,angle] of angles.entries()){
    if(!hasRecovery&&index>3)break;
@@ -100,10 +119,12 @@ function makeAttackClip(m,bones,i){
    values.push(q.x,q.y,q.z,q.w);
   }
   return new THREE.QuaternionKeyframeTrack(name+'.quaternion',times,values);
- });
+ }).filter(Boolean);
  return new THREE.AnimationClip('Attack_'+i+'_'+m.notation,duration,tracks);
 }
+
 const WALK_SPEED=.052;
+
 async function start(){
  let moves=FB,jMsg='JSON: Fallback';
  try{
@@ -117,11 +138,9 @@ async function start(){
   }else jMsg='JSON: HTTP '+r.status;
  }catch(e){jMsg='JSON Err: '+e.message}
  document.getElementById('mvs').innerText=jMsg;
+
  const atk=document.getElementById('atk');
- moves.forEach((m,i)=>{const b=document.createElement('button');b.innerText=String(m.notation||m.name||i+1).slice(0,5);b.title=m.name;b.onpointerdown=e=>{e.preventDefault();beginAttack(m,i)};atk.appendChild(b);});
- let dir=0;const bnd=(i,v)=>{const b=document.getElementById(i);b.onpointerdown=e=>{e.preventDefault();if(cur)finishAttack();dir=v};b.onpointerup=b.onpointerleave=()=>dir=0};bnd('bl',-1);bnd('br',1);
- let jumpVelocity=0,jumping=false;
- const jump=()=>{if(cur)finishAttack();if(!jumping){jumping=true;jumpVelocity=.2}};
+);if(!jumping){jumping=true;jumpVelocity=.2}};
  document.getElementById('jp').onpointerdown=e=>{e.preventDefault();jump()};
  const sc=new THREE.Scene();sc.background=new THREE.Color(0x161625);
  const cam=new THREE.PerspectiveCamera(48,innerWidth/innerHeight,.1,100);cam.position.set(0,2.1,6.5);cam.lookAt(0,1,0);
