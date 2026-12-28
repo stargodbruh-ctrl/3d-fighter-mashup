@@ -1,13 +1,13 @@
-<!DOCTYPE html> 
+<!DOCTYPE html>
 <html>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
 <title>Kazuya 3D GLB + T7</title>
 <style>
-html,body{margin:0;height:100%;overflow:hidden;background:#161625;font:12px monospace;color:#fff}
+html,body{margin:0;height:100%;overflow:hidden;background:#0b0e17;font:12px monospace;color:#fff}
 #hud{position:fixed;top:8px;left:8px;background:#0009;padding:5px 8px;border:1px solid #4448;border-radius:6px;pointer-events:none;z-index:10;max-width:72vw;font-size:10px}
-#err{position:fixed;top:40%;left:50%;transform:translate(-50%,-50%);background:#900;padding:12px;border-radius:8px;display:none;z-index:99;pointer-events:none}
+#err{position:fixed;top:40%;left:50%;transform:translate(-50%,-50%);background:#900;padding:12px;border-radius:8px;display:none;z-index:9999;max-width:85vw;word-break:break-word}
 #ui{position:fixed;inset:0;z-index:100;pointer-events:none}
 .row{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;pointer-events:none}
 #atk{position:fixed;right:14px;bottom:14px;display:grid;grid-template-columns:repeat(2,46px);grid-auto-rows:46px;gap:8px;width:max-content;max-height:calc(100vh - 28px);overflow-y:auto;overscroll-behavior:contain;pointer-events:none}
@@ -26,6 +26,19 @@ button{position:relative;z-index:100;padding:8px;font:bold 12px monospace;backgr
 <div id="err"></div>
 <div id="ui"><div id="atk"></div><div class="row" id="controls"><button class="mv" id="bl">◀ BACK</button><button class="mv" id="br">FWD ▶</button><button class="mv" id="jp">JUMP</button><button class="rst" id="rs">RESET</button></div></div>
 
+<script>
+window.onerror = function(m, u, l) {
+  const e = document.getElementById('err');
+  e.style.display = 'block';
+  e.innerText = 'Error: ' + m + ' (L' + l + ')';
+};
+window.addEventListener('unhandledrejection', function(ev) {
+  const e = document.getElementById('err');
+  e.style.display = 'block';
+  e.innerText = 'Async Error: ' + (ev.reason?.message || ev.reason);
+});
+</script>
+
 <script type="importmap">
 {
   "imports": {
@@ -39,110 +52,169 @@ button{position:relative;z-index:100;padding:8px;font:bold 12px monospace;backgr
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
-import { setupRealisticGraphics, applyClearCoatToModel } from './graphicsPipeline.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { Reflector } from 'three/addons/objects/Reflector.js';
 
-const showErr=m=>{const e=document.getElementById('err');e.style.display='block';e.innerText='Error: '+m};
-window.onerror=(m,u,l)=>showErr(m+' (L'+l+')');
-const debugState={status:'GLB Loading...',clips:'Animation clips: waiting for fighter...',bones:'GLB bones: waiting for fighter...',attack:'Attack: none'};
-const updateDebug=()=>{document.getElementById('debug').innerText=debugState.status+'\n'+debugState.clips+'\n'+debugState.bones+'\n'+debugState.attack};
-document.getElementById('dbgToggle').onpointerdown=e=>{e.preventDefault();const debug=document.getElementById('debug'),open=debug.style.display!=='block';debug.style.display=open?'block':'none';e.currentTarget.setAttribute('aria-expanded',String(open))};
-let loadJinAnimations=null;
+const showErr = m => { const e = document.getElementById('err'); e.style.display = 'block'; e.innerText = 'Error: ' + m; };
+const debugState = { status: 'GLB Loading...', clips: 'Animation clips: waiting...', bones: 'GLB bones: waiting...', attack: 'Attack: none' };
+const updateDebug = () => { document.getElementById('debug').innerText = debugState.status + '\n' + debugState.clips + '\n' + debugState.bones + '\n' + debugState.attack; };
+document.getElementById('dbgToggle').onpointerdown = e => {
+  e.preventDefault();
+  const debug = document.getElementById('debug');
+  const open = debug.style.display !== 'block';
+  debug.style.display = open ? 'block' : 'none';
+  e.currentTarget.setAttribute('aria-expanded', String(open));
+};
 
-const FB=[
- {name:"1 (Jab)",notation:"1",startup:10,active:2,recovery:17,dmg:5,hit:12,kx:.14,ly:0,hb:{w:.9,h:.38,d:.5,x:.95,y:1.48}},
- {name:"df+2",notation:"df+2",startup:14,active:3,recovery:26,dmg:14,hit:38,kx:.24,ly:.26,hb:{w:.95,h:.7,d:.6,x:.95,y:1.05}},
- {name:"db+4",notation:"db+4",startup:20,active:3,recovery:23,dmg:12,hit:22,kx:.18,ly:.03,hb:{w:1.15,h:.38,d:.6,x:1.05,y:.25}}
-];
-
-function parseT7(m,hcList,i){
- const st=Number(m.first_active_frame||m.startup)||10,last=Number(m.last_active_frame)||(st+2);
- const act=Math.max(1,last-st+1),len=Math.max(st+act,Number(m.anim_max_len||m.anim_len)||(last+16)),rec=len-st-act;
- const hc=(hcList&&m.hit_condition_idx>=0)?hcList[m.hit_condition_idx]:null;
- const dmg=Math.max(5,Math.min(18,Math.round((Number(hc?.damage||m.damage)||12)*0.6)));
- const lb=String(m.name||m.notation||('Move_'+i)).replace(/^t7_KAZUYA_/i,'').slice(0,12),lo=lb.toLowerCase();
- const low=lo.includes('db')||lo.includes('d_')||lo.includes('low'),hi=lb==='1'||lo.includes('jab'),lnch=lo.includes('df2')||lo.includes('ewgf')||lo.includes('upper');
- return{name:String(m.name||lb),notation:lb,startup:st,active:act,recovery:rec,dmg,hit:lnch?36:18,kx:lnch?.24:.16,ly:lnch?.25:(low?.03:0),hb:{w:.95,h:.45,d:.55,x:.95,y:hi?1.48:(low?.25:1.05)}};
-}
-
-function boxRig(c){
- const g=new THREE.Group(),mS=new THREE.MeshStandardMaterial({color:c.s}),mT=new THREE.MeshStandardMaterial({color:c.t}),mP=new THREE.MeshStandardMaterial({color:c.p}),mB=new THREE.MeshStandardMaterial({color:c.b}),mG=new THREE.MeshStandardMaterial({color:c.g});
- const pel=new THREE.Group();pel.position.y=.92;g.add(pel);pel.add(new THREE.Mesh(new THREE.BoxGeometry(.46,.22,.28),mP));
- const ch=new THREE.Group();ch.position.y=.16;pel.add(ch);const tr=new THREE.Mesh(new THREE.BoxGeometry(.52,.52,.3),mT);tr.position.y=.26;ch.add(tr);
- const nk=new THREE.Group();nk.position.y=.54;ch.add(nk);const hd=new THREE.Mesh(new THREE.BoxGeometry(.32,.34,.32),mS);hd.position.y=.18;nk.add(hd);
- const lmb=(x,y,z,w,h,m1,m2)=>{const j=new THREE.Group();j.position.set(x,y,z);const u=new THREE.Mesh(new THREE.BoxGeometry(w,h,w),m1);u.position.y=-h/2;j.add(u);const t=new THREE.Mesh(new THREE.BoxGeometry(w*1.1,h*.3,w*1.1),m2);t.position.y=-h;j.add(t);return j};
- const lA=lmb(.34,.48,.16,.15,.55,mS,mG),rA=lmb(-.34,.48,-.16,.15,.55,mS,mG);ch.add(lA,rA);
- const lL=lmb(.15,-.06,.12,.19,.85,mP,mS),rL=lmb(-.15,-.06,-.12,.19,.85,mP,mS);pel.add(lL,rL);
- return{g,pel,ch,lA,rA,lL,rL,isBox:true};
-}
-
-function makeAttackClip(m,bones,i){
- const total=m.startup+m.active+m.recovery,duration=total/60;
- const windup=m.startup/60,activeEnd=(m.startup+m.active)/60;
- const hasRecovery=duration>activeEnd;
- const times=hasRecovery?[0,windup*.72,windup,activeEnd,activeEnd+(duration-activeEnd)*.5,duration]:[0,windup*.72,windup,duration];
- const low=m.hb.y<.5,high=m.hb.y>1.3;
- const moveName=String(m.name||m.notation).toLowerCase();
- const kick=/kick|(?:^|[_+])(?:lk|rk)|jp[lr]k/.test(moveName);
- const left=/lp|lk|left/.test(moveName),right=/rp|rk|right/.test(moveName);
- const side=left&&!right?'L':right&&!left?'R':i%2?'L':'R';
- const opposite=side==='L'?'R':'L';
- const arm=(which,upper,forearm,hand)=>which==='L'
-  ?[['Bip001-L-Clavicle_08',[0,.08*upper,.22*upper,.22*upper,.05*upper,0]],['Bip001-L-UpperArm_09',[0,.18*upper,-upper,-upper,.2*upper,0]],['Bip001-L-Forearm_010',[0,.04*forearm,-forearm,-forearm,.16*forearm,0]],['Bip001-L-Hand_011',[0,0,-hand,-hand,.08*hand,0]],['Bip001-L-Finger0_012',[0,0,-hand*.6,-hand*.6,.06*hand,0]]]
-  :[['Bip001-R-Clavicle_021',[0,.08*upper,.22*upper,.22*upper,.05*upper,0]],['Bip001-R-UpperArm_022',[0,.18*upper,-upper,-upper,.2*upper,0]],['Bip001-R-Forearm_023',[0,.04*forearm,-forearm,-forearm,.16*forearm,0]],['Bip001-R-Hand_024',[0,0,-hand,-hand,.08*hand,0]],['Bip001-R-Finger0_025',[0,0,-hand*.6,-hand*.6,.06*hand,0]]];
- const wing=which=>which==='L'
-  ?[['bone22_014',.3],['bone03_015',-.25],['bone06_016',-.18],['bone12_018',.2],['bone16_019',.16],['bone20_020',.12]]
-  :[['bone21_027',-.3],['Bone01_028',.25],['bone05_029',.18],['bone11_031',-.2],['bone14_032',-.16],['bone18_033',-.12]];
- const poses=[
-  ['Bip001-Spine_04',[0,.06,-.12,-.12,.04,0]],
-  ['Bip001-Spine1_05',[0,-.04,.1,.1,-.03,0]],
-  ['Bip001-Spine2_06',[0,0,high?.14:low?-.12:-.08,high?.14:low?-.12:-.08,-.03,0]],
-  ...arm(side,kick?.65:1,kick?.25:.48,.18),
-  ...arm(opposite,.22,.12,.08),
-  ...wing(side).map(([name,angle])=>[name,[0,angle*.35,angle,angle,angle*.3,0]]),
-  ...(kick?[
-   [`Bip001-${side}-Thigh_${side==='L'?'085':'0105'}`,[0,.1,-.8,-.8,.16,0]],
-   [`Bip001-${side}-Calf_${side==='L'?'086':'0106'}`,[0,0,.48,.48,-.12,0]],
-   [`Bip001-${side}-Foot_${side==='L'?'088':'0108'}`,[0,0,-.22,-.22,.08,0]]
-  ]:low?[
-   ['Bip001-R-Thigh_0105',[0,.1,-.68,-.68,.14,0]],
-   ['Bip001-R-Calf_0106',[0,0,.42,.42,-.1,0]]
-  ]:[])
- ];
- const tracks=poses.map(([name,angles])=>{
-  const bone=bones[name];
-  if(!bone)return null;
-  const values=[];
-  for(const [index,angle] of angles.entries()){
-   if(!hasRecovery&&index>3)break;
-   const delta=new THREE.Quaternion().setFromEuler(new THREE.Euler(angle,0,0));
-   const q=bone.quaternion.clone().multiply(delta);
-   values.push(q.x,q.y,q.z,q.w);
+// --- 7 REALISTIC GRAPHICS PROCEDURES ---
+function createProceduralPBRTextures() {
+  const size = 512;
+  const albedoCanvas = document.createElement('canvas');
+  albedoCanvas.width = albedoCanvas.height = size;
+  const aCtx = albedoCanvas.getContext('2d');
+  aCtx.fillStyle = '#1b1f26';
+  aCtx.fillRect(0, 0, size, size);
+  aCtx.strokeStyle = '#2d3542';
+  aCtx.lineWidth = 4;
+  for (let i = 0; i <= size; i += 64) {
+    aCtx.beginPath(); aCtx.moveTo(i, 0); aCtx.lineTo(i, size); aCtx.stroke();
+    aCtx.beginPath(); aCtx.moveTo(0, i); aCtx.lineTo(size, i); aCtx.stroke();
   }
-  return new THREE.QuaternionKeyframeTrack(name+'.quaternion',times,values);
- }).filter(Boolean);
- return new THREE.AnimationClip('Attack_'+i+'_'+m.notation,duration,tracks);
+
+  const roughCanvas = document.createElement('canvas');
+  roughCanvas.width = roughCanvas.height = size;
+  const rCtx = roughCanvas.getContext('2d');
+  rCtx.fillStyle = '#404040';
+  rCtx.fillRect(0, 0, size, size);
+  for (let i = 0; i < 4000; i++) {
+    const shade = 45 + Math.floor(Math.random() * 55);
+    rCtx.fillStyle = `rgb(${shade},${shade},${shade})`;
+    rCtx.fillRect(Math.random() * size, Math.random() * size, 3, 3);
+  }
+
+  const albedo = new THREE.CanvasTexture(albedoCanvas);
+  const roughness = new THREE.CanvasTexture(roughCanvas);
+  const bump = new THREE.CanvasTexture(roughCanvas);
+  [albedo, roughness, bump].forEach(t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(8, 8); });
+  return { albedo, roughness, bump };
 }
 
-const WALK_SPEED=.052;
+function applyClearCoatToModel(model) {
+  model.traverse(child => {
+    if (child.isMesh && child.material) {
+      child.castShadow = true;
+      child.receiveShadow = true;
+      const oldMat = child.material;
+      if (!oldMat.isMeshPhysicalMaterial) {
+        child.material = new THREE.MeshPhysicalMaterial({
+          map: oldMat.map || null,
+          normalMap: oldMat.normalMap || null,
+          roughnessMap: oldMat.roughnessMap || null,
+          color: oldMat.color || new THREE.Color(0xffffff),
+          roughness: 0.45,
+          metalness: 0.1,
+          clearcoat: 0.55,
+          clearcoatRoughness: 0.25,
+          emissive: oldMat.emissive || new THREE.Color(0x000000),
+          emissiveIntensity: 1.5
+        });
+      }
+    }
+  });
+}
 
-async function start(){
- let moves=FB,jMsg='JSON: Fallback';
- try{
-  const r=await fetch('kazuya_moves.json?v='+Date.now());
-  if(r.ok){
-   const d=await r.json(),arr=Array.isArray(d)?d:(d.moves||[]),hc=d.hit_conditions||[];
-   const valid=arr.filter(m=>Number(m.first_active_frame)>0&&Number(m.last_active_frame)>=Number(m.first_active_frame)&&m.name&&!m.name.startsWith('Co_'));
-   if(valid.length){
-    moves=valid.map((m,i)=>parseT7(m,hc,i));jMsg='JSON: Loaded '+moves.length+' T7 moves';
-   }else jMsg='JSON: Found ('+arr.length+' entries, 0 attacks)';
-  }else jMsg='JSON: HTTP '+r.status;
- }catch(e){jMsg='JSON Err: '+e.message}
- document.getElementById('mvs').innerText=jMsg;
+function setupRealisticGraphics({ renderer, scene, camera }) {
+  // 1. Color Grading Tone Mapping
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.15;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
- const atk=document.getElementById('atk');
-ventDefault();jump()};
- const sc=new THREE.Scene();sc.background=new THREE.Color(0x161625);
- const cam=new THREE.PerspectiveCamera(48,innerWidth/innerHeight,.1,100);cam.position.set(0,2.1,6.5);cam.lookAt(0,1,0);
+  // 2. Procedural PBR Textures
+  const pbrMaps = createProceduralPBRTextures();
+
+  // 3. Planar Reflections
+  const groundReflector = new Reflector(new THREE.CircleGeometry(18, 48), {
+    clipBias: 0.003,
+    textureWidth: Math.floor(innerWidth * Math.min(devicePixelRatio, 1.5) * 0.5),
+    textureHeight: Math.floor(innerHeight * Math.min(devicePixelRatio, 1.5) * 0.5),
+    color: 0x778899
+  });
+  groundReflector.rotation.x = -Math.PI / 2;
+  groundReflector.position.y = 0.005;
+  scene.add(groundReflector);
+
+  // 4. Clear Coat Arena Surface
+  const arenaFloor = new THREE.Mesh(
+    new THREE.CircleGeometry(18, 48),
+    new THREE.MeshPhysicalMaterial({
+      map: pbrMaps.albedo,
+      roughnessMap: pbrMaps.roughness,
+      bumpMap: pbrMaps.bump,
+      bumpScale: 0.04,
+      metalness: 0.25,
+      roughness: 0.22,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.12,
+      reflectivity: 0.9,
+      transparent: true,
+      opacity: 0.72
+    })
+  );
+  arenaFloor.rotation.x = -Math.PI / 2;
+  arenaFloor.position.y = 0.01;
+  arenaFloor.receiveShadow = true;
+  scene.add(arenaFloor);
+
+  // 5. Procedural Instancing (Pillars, Neon Accents, Floating Dust)
+  const pillarCount = 48, radius = 18.2;
+  const dummy = new THREE.Object3D();
+  const pillars = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.45, 3.2, 0.45),
+    new THREE.MeshPhysicalMaterial({ color: 0x222834, roughnessMap: pbrMaps.roughness, metalness: 0.6, roughness: 0.3, clearcoat: 0.8 }),
+    pillarCount
+  );
+  const neonMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff });
+  neonMat.color.multiplyScalar(2.2);
+  const neons = new THREE.InstancedMesh(new THREE.BoxGeometry(0.12, 2.8, 0.12), neonMat, pillarCount);
+
+  for (let i = 0; i < pillarCount; i++) {
+    const angle = (i / pillarCount) * Math.PI * 2;
+    dummy.position.set(Math.cos(angle) * radius, 1.6, Math.sin(angle) * radius);
+    dummy.rotation.y = -angle;
+    dummy.updateMatrix();
+    pillars.setMatrixAt(i, dummy.matrix);
+
+    dummy.position.set(Math.cos(angle) * (radius - 0.25), 1.5, Math.sin(angle) * (radius - 0.25));
+    dummy.updateMatrix();
+    neons.setMatrixAt(i, dummy.matrix);
+  }
+  scene.add(pillars, neons);
+
+  const dustCount = 200;
+  const dustMesh = new THREE.InstancedMesh(
+    new THREE.PlaneGeometry(0.05, 0.05),
+    new THREE.MeshBasicMaterial({ color: 0x88ccff, transparent: true, opacity: 0.45, side: THREE.DoubleSide }),
+    dustCount
+  );
+  const dustSeeds = Array.from({ length: dustCount }, () => ({
+    x: (Math.random() - 0.5) * 26,
+    y: 0.3 + Math.random() * 6,
+    z: (Math.random() - 0.5) * 26,
+    speed: 0.2 + Math.random() * 0.5,
+    offset: Math.random() * Math.PI * 2
+  }));
+  scene.add(dustMesh);
+
+  // 6. Volumetric Lights (SpotLights + Fresnel Additive God-Ray Cones)
+  const beamGroup = new THREE.Group();
+  const volumetricMat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+m=new THREE.PerspectiveCamera(48,innerWidth/innerHeight,.1,100);cam.position.set(0,2.1,6.5);cam.lookAt(0,1,0);
  const ren=new THREE.WebGLRenderer({antialias:true});ren.setSize(innerWidth,innerHeight);document.body.appendChild(ren.domElement);
  onresize=()=>{cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();ren.setSize(innerWidth,innerHeight)};
  const dl=new THREE.DirectionalLight(0xffffff,1.5);dl.position.set(4,10,6);const grid=new THREE.GridHelper(20,20,0x555588,0x25253d);sc.add(dl,new THREE.AmbientLight(0x8080a0,1.2),grid);
