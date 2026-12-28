@@ -4,10 +4,25 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
 <title>Kazuya 3D GLB + T7</title>
+<script>
+window.__showErr = function(m) {
+  var e = document.getElementById('err');
+  if (e) {
+    e.style.display = 'block';
+    e.innerText = 'Error: ' + m;
+  }
+};
+window.onerror = function(m, u, l) {
+  window.__showErr(m + ' (L' + l + ')');
+};
+window.onunhandledrejection = function(ev) {
+  window.__showErr('Promise: ' + (ev.reason && ev.reason.message ? ev.reason.message : ev.reason));
+};
+</script>
 <style>
-html,body{margin:0;height:100%;overflow:hidden;background:#0b0e17;font:12px monospace;color:#fff}
+html,body{margin:0;height:100%;overflow:hidden;background:#161625;font:12px monospace;color:#fff}
 #hud{position:fixed;top:8px;left:8px;background:#0009;padding:5px 8px;border:1px solid #4448;border-radius:6px;pointer-events:none;z-index:10;max-width:72vw;font-size:10px}
-#err{position:fixed;top:40%;left:50%;transform:translate(-50%,-50%);background:#900;padding:12px;border-radius:8px;display:none;z-index:9999;max-width:85vw;word-break:break-word}
+#err{position:fixed;top:40%;left:50%;transform:translate(-50%,-50%);background:#900;padding:12px;border-radius:8px;display:none;z-index:9999;pointer-events:none;max-width:85vw;word-break:break-word}
 #ui{position:fixed;inset:0;z-index:100;pointer-events:none}
 .row{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;pointer-events:none}
 #atk{position:fixed;right:14px;bottom:14px;display:grid;grid-template-columns:repeat(2,46px);grid-auto-rows:46px;gap:8px;width:max-content;max-height:calc(100vh - 28px);overflow-y:auto;overscroll-behavior:contain;pointer-events:none}
@@ -26,19 +41,6 @@ button{position:relative;z-index:100;padding:8px;font:bold 12px monospace;backgr
 <div id="err"></div>
 <div id="ui"><div id="atk"></div><div class="row" id="controls"><button class="mv" id="bl">◀ BACK</button><button class="mv" id="br">FWD ▶</button><button class="mv" id="jp">JUMP</button><button class="rst" id="rs">RESET</button></div></div>
 
-<script>
-window.onerror = function(m, u, l) {
-  const e = document.getElementById('err');
-  e.style.display = 'block';
-  e.innerText = 'Error: ' + m + ' (L' + l + ')';
-};
-window.addEventListener('unhandledrejection', function(ev) {
-  const e = document.getElementById('err');
-  e.style.display = 'block';
-  e.innerText = 'Async Error: ' + (ev.reason?.message || ev.reason);
-});
-</script>
-
 <script type="importmap">
 {
   "imports": {
@@ -52,16 +54,18 @@ window.addEventListener('unhandledrejection', function(ev) {
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { Reflector } from 'three/addons/objects/Reflector.js';
 
-const showErr = m => { const e = document.getElementById('err'); e.style.display = 'block'; e.innerText = 'Error: ' + m; };
-const debugState = { status: 'GLB Loading...', clips: 'Animation clips: waiting...', bones: 'GLB bones: waiting...', attack: 'Attack: none' };
-const updateDebug = () => { document.getElementById('debug').innerText = debugState.status + '\n' + debugState.clips + '\n' + debugState.bones + '\n' + debugState.attack; };
+const showErr = m => window.__showErr(m);
+const debugState = {
+  status: 'GLB: Initializing...',
+  clips: 'Animation clips: waiting for fighter...',
+  bones: 'GLB bones: waiting for fighter...',
+  attack: 'Attack: none'
+};
+const updateDebug = () => {
+  document.getElementById('debug').innerText =
+    debugState.status + '\n' + debugState.clips + '\n' + debugState.bones + '\n' + debugState.attack;
+};
 document.getElementById('dbgToggle').onpointerdown = e => {
   e.preventDefault();
   const debug = document.getElementById('debug');
@@ -70,342 +74,131 @@ document.getElementById('dbgToggle').onpointerdown = e => {
   e.currentTarget.setAttribute('aria-expanded', String(open));
 };
 
-// --- 7 REALISTIC GRAPHICS PROCEDURES ---
-function createProceduralPBRTextures() {
-  const size = 512;
-  const albedoCanvas = document.createElement('canvas');
-  albedoCanvas.width = albedoCanvas.height = size;
-  const aCtx = albedoCanvas.getContext('2d');
-  aCtx.fillStyle = '#1b1f26';
-  aCtx.fillRect(0, 0, size, size);
-  aCtx.strokeStyle = '#2d3542';
-  aCtx.lineWidth = 4;
-  for (let i = 0; i <= size; i += 64) {
-    aCtx.beginPath(); aCtx.moveTo(i, 0); aCtx.lineTo(i, size); aCtx.stroke();
-    aCtx.beginPath(); aCtx.moveTo(0, i); aCtx.lineTo(size, i); aCtx.stroke();
-  }
+const FB = [
+  { name: "1 (Jab)", notation: "1", startup: 10, active: 2, recovery: 17, dmg: 5, hit: 12, kx: .14, ly: 0, hb: { w: .9, h: .38, d: .5, x: .95, y: 1.48 } },
+  { name: "df+2", notation: "df+2", startup: 14, active: 3, recovery: 26, dmg: 14, hit: 38, kx: .24, ly: .26, hb: { w: .95, h: .7, d: .6, x: .95, y: 1.05 } },
+  { name: "db+4", notation: "db+4", startup: 20, active: 3, recovery: 23, dmg: 12, hit: 22, kx: .18, ly: .03, hb: { w: 1.15, h: .38, d: .6, x: 1.05, y: .25 } },
+  { name: "EWGF", notation: "f,n,d,df+2", startup: 11, active: 3, recovery: 21, dmg: 18, hit: 42, kx: .28, ly: .34, hb: { w: 1.05, h: .8, d: .65, x: 1.0, y: 1.2 } }
+];
 
-  const roughCanvas = document.createElement('canvas');
-  roughCanvas.width = roughCanvas.height = size;
-  const rCtx = roughCanvas.getContext('2d');
-  rCtx.fillStyle = '#404040';
-  rCtx.fillRect(0, 0, size, size);
-  for (let i = 0; i < 4000; i++) {
-    const shade = 45 + Math.floor(Math.random() * 55);
-    rCtx.fillStyle = `rgb(${shade},${shade},${shade})`;
-    rCtx.fillRect(Math.random() * size, Math.random() * size, 3, 3);
-  }
-
-  const albedo = new THREE.CanvasTexture(albedoCanvas);
-  const roughness = new THREE.CanvasTexture(roughCanvas);
-  const bump = new THREE.CanvasTexture(roughCanvas);
-  [albedo, roughness, bump].forEach(t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(8, 8); });
-  return { albedo, roughness, bump };
+function parseT7(m, hcList, i) {
+  const st = Number(m.first_active_frame || m.startup) || 10;
+  const last = Number(m.last_active_frame) || (st + 2);
+  const act = Math.max(1, last - st + 1);
+  const len = Math.max(st + act, Number(m.anim_max_len || m.anim_len) || (last + 16));
+  const rec = len - st - act;
+  const hc = (hcList && m.hit_condition_idx >= 0) ? hcList[m.hit_condition_idx] : null;
+  const dmg = Math.max(5, Math.min(18, Math.round((Number(hc?.damage || m.damage) || 12) * 0.6)));
+  const lb = String(m.name || m.notation || ('Move_' + i)).replace(/^t7_KAZUYA_/i, '').slice(0, 12);
+  const lo = lb.toLowerCase();
+  const low = lo.includes('db') || lo.includes('d_') || lo.includes('low');
+  const hi = lb === '1' || lo.includes('jab');
+  const lnch = lo.includes('df2') || lo.includes('ewgf') || lo.includes('upper');
+  return {
+    name: String(m.name || lb),
+    notation: lb,
+    startup: st,
+    active: act,
+    recovery: rec,
+    dmg,
+    hit: lnch ? 36 : 18,
+    kx: lnch ? .24 : .16,
+    ly: lnch ? .25 : (low ? .03 : 0),
+    hb: { w: .95, h: .45, d: .55, x: .95, y: hi ? 1.48 : (low ? .25 : 1.05) }
+  };
 }
 
-function applyClearCoatToModel(model) {
-  model.traverse(child => {
-    if (child.isMesh && child.material) {
-      child.castShadow = true;
-      child.receiveShadow = true;
-      const oldMat = child.material;
-      if (!oldMat.isMeshPhysicalMaterial) {
-        child.material = new THREE.MeshPhysicalMaterial({
-          map: oldMat.map || null,
-          normalMap: oldMat.normalMap || null,
-          roughnessMap: oldMat.roughnessMap || null,
-          color: oldMat.color || new THREE.Color(0xffffff),
-          roughness: 0.45,
-          metalness: 0.1,
-          clearcoat: 0.55,
-          clearcoatRoughness: 0.25,
-          emissive: oldMat.emissive || new THREE.Color(0x000000),
-          emissiveIntensity: 1.5
-        });
-      }
-    }
-  });
+function boxRig(c) {
+  const g = new THREE.Group();
+  const mS = new THREE.MeshStandardMaterial({ color: c.s, roughness: 0.45 });
+  const mT = new THREE.MeshStandardMaterial({ color: c.t, roughness: 0.5 });
+  const mP = new THREE.MeshStandardMaterial({ color: c.p, roughness: 0.6 });
+  const mG = new THREE.MeshStandardMaterial({ color: c.g, roughness: 0.3, metalness: 0.2 });
+
+  const pel = new THREE.Group();
+  pel.position.y = .92;
+  g.add(pel);
+  pel.add(new THREE.Mesh(new THREE.BoxGeometry(.46, .22, .28), mP));
+
+  const ch = new THREE.Group();
+  ch.position.y = .16;
+  pel.add(ch);
+  const tr = new THREE.Mesh(new THREE.BoxGeometry(.52, .52, .3), mT);
+  tr.position.y = .26;
+  ch.add(tr);
+
+  const nk = new THREE.Group();
+  nk.position.y = .54;
+  ch.add(nk);
+  const hd = new THREE.Mesh(new THREE.BoxGeometry(.32, .34, .32), mS);
+  hd.position.y = .18;
+  nk.add(hd);
+
+  const lmb = (x, y, z, w, h, m1, m2) => {
+    const j = new THREE.Group();
+    j.position.set(x, y, z);
+    const u = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), m1);
+    u.position.y = -h / 2;
+    j.add(u);
+    const t = new THREE.Mesh(new THREE.BoxGeometry(w * 1.1, h * .3, w * 1.1), m2);
+    t.position.y = -h;
+    j.add(t);
+    return j;
+  };
+
+  const lA = lmb(.34, .48, .16, .15, .55, mS, mG);
+  const rA = lmb(-.34, .48, -.16, .15, .55, mS, mG);
+  ch.add(lA, rA);
+
+  const lL = lmb(.15, -.06, .12, .19, .85, mP, mS);
+  const rL = lmb(-.15, -.06, -.12, .19, .85, mP, mS);
+  pel.add(lL, rL);
+
+  g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  return { g, pel, ch, lA, rA, lL, rL, isBox: true };
 }
 
-function setupRealisticGraphics({ renderer, scene, camera }) {
-  // 1. Color Grading Tone Mapping
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.15;
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+function makeAttackClip(m, bones, i) {
+  const total = m.startup + m.active + m.recovery;
+  const duration = total / 60;
+  const windup = m.startup / 60;
+  const activeEnd = (m.startup + m.active) / 60;
+  const hasRecovery = duration > activeEnd;
+  const times = hasRecovery
+    ? [0, windup * .72, windup, activeEnd, activeEnd + (duration - activeEnd) * .5, duration]
+    : [0, windup * .72, windup, duration];
+  const low = m.hb.y < .5;
+  const high = m.hb.y > 1.3;
+  const moveName = String(m.name || m.notation).toLowerCase();
+  const kick = /kick|(?:^|[_+])(?:lk|rk)|jp[lr]k/.test(moveName);
+  const left = /lp|lk|left/.test(moveName);
+  const right = /rp|rk|right/.test(moveName);
+  const side = left && !right ? 'L' : right && !left ? 'R' : i % 2 ? 'L' : 'R';
+  const opposite = side === 'L' ? 'R' : 'L';
 
-  // 2. Procedural PBR Textures
-  const pbrMaps = createProceduralPBRTextures();
+  const arm = (which, upper, forearm, hand) => which === 'L'
+    ? [
+        ['Bip001-L-Clavicle_08', [0, .08 * upper, .22 * upper, .22 * upper, .05 * upper, 0]],
+        ['Bip001-L-UpperArm_09', [0, .18 * upper, -upper, -upper, .2 * upper, 0]],
+        ['Bip001-L-Forearm_010', [0, .04 * forearm, -forearm, -forearm, .16 * forearm, 0]],
+        ['Bip001-L-Hand_011', [0, 0, -hand, -hand, .08 * hand, 0]],
+        ['Bip001-L-Finger0_012', [0, 0, -hand * .6, -hand * .6, .06 * hand, 0]]
+      ]
+    : [
+        ['Bip001-R-Clavicle_021', [0, .08 * upper, .22 * upper, .22 * upper, .05 * upper, 0]],
+        ['Bip001-R-UpperArm_022', [0, .18 * upper, -upper, -upper, .2 * upper, 0]],
+        ['Bip001-R-Forearm_023', [0, .04 * forearm, -forearm, -forearm, .16 * forearm, 0]],
+        ['Bip001-R-Hand_024', [0, 0, -hand, -hand, .08 * hand, 0]],
+        ['Bip001-R-Finger0_025', [0, 0, -hand * .6, -hand * .6, .06 * hand, 0]]
+      ];
 
-  // 3. Planar Reflections
-  const groundReflector = new Reflector(new THREE.CircleGeometry(18, 48), {
-    clipBias: 0.003,
-    textureWidth: Math.floor(innerWidth * Math.min(devicePixelRatio, 1.5) * 0.5),
-    textureHeight: Math.floor(innerHeight * Math.min(devicePixelRatio, 1.5) * 0.5),
-    color: 0x778899
-  });
-  groundReflector.rotation.x = -Math.PI / 2;
-  groundReflector.position.y = 0.005;
-  scene.add(groundReflector);
+  const wing = which => which === 'L'
+    ? [['bone22_014', .3], ['bone03_015', -.25], ['bone06_016', -.18], ['bone12_018', .2], ['bone16_019', .16], ['bone20_020', .12]]
+    : [['bone21_027', -.3], ['Bone01_028', .25], ['bone05_029', .18], ['bone11_031', -.2], ['bone14_032', -.16], ['bone18_033', -.12]];
 
-  // 4. Clear Coat Arena Surface
-  const arenaFloor = new THREE.Mesh(
-    new THREE.CircleGeometry(18, 48),
-    new THREE.MeshPhysicalMaterial({
-      map: pbrMaps.albedo,
-      roughnessMap: pbrMaps.roughness,
-      bumpMap: pbrMaps.bump,
-      bumpScale: 0.04,
-      metalness: 0.25,
-      roughness: 0.22,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.12,
-      reflectivity: 0.9,
-      transparent: true,
-      opacity: 0.72
-    })
-  );
-  arenaFloor.rotation.x = -Math.PI / 2;
-  arenaFloor.position.y = 0.01;
-  arenaFloor.receiveShadow = true;
-  scene.add(arenaFloor);
-
-  // 5. Procedural Instancing (Pillars, Neon Accents, Floating Dust)
-  const pillarCount = 48, radius = 18.2;
-  const dummy = new THREE.Object3D();
-  const pillars = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(0.45, 3.2, 0.45),
-    new THREE.MeshPhysicalMaterial({ color: 0x222834, roughnessMap: pbrMaps.roughness, metalness: 0.6, roughness: 0.3, clearcoat: 0.8 }),
-    pillarCount
-  );
-  const neonMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff });
-  neonMat.color.multiplyScalar(2.2);
-  const neons = new THREE.InstancedMesh(new THREE.BoxGeometry(0.12, 2.8, 0.12), neonMat, pillarCount);
-
-  for (let i = 0; i < pillarCount; i++) {
-    const angle = (i / pillarCount) * Math.PI * 2;
-    dummy.position.set(Math.cos(angle) * radius, 1.6, Math.sin(angle) * radius);
-    dummy.rotation.y = -angle;
-    dummy.updateMatrix();
-    pillars.setMatrixAt(i, dummy.matrix);
-
-    dummy.position.set(Math.cos(angle) * (radius - 0.25), 1.5, Math.sin(angle) * (radius - 0.25));
-    dummy.updateMatrix();
-    neons.setMatrixAt(i, dummy.matrix);
-  }
-  scene.add(pillars, neons);
-
-  const dustCount = 200;
-  const dustMesh = new THREE.InstancedMesh(
-    new THREE.PlaneGeometry(0.05, 0.05),
-    new THREE.MeshBasicMaterial({ color: 0x88ccff, transparent: true, opacity: 0.45, side: THREE.DoubleSide }),
-    dustCount
-  );
-  const dustSeeds = Array.from({ length: dustCount }, () => ({
-    x: (Math.random() - 0.5) * 26,
-    y: 0.3 + Math.random() * 6,
-    z: (Math.random() - 0.5) * 26,
-    speed: 0.2 + Math.random() * 0.5,
-    offset: Math.random() * Math.PI * 2
-  }));
-  scene.add(dustMesh);
-
-  // 6. Volumetric Lights (SpotLights + Fresnel Additive God-Ray Cones)
-  const beamGroup = new THREE.Group();
-  const volumetricMat = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-m=new THREE.PerspectiveCamera(48,innerWidth/innerHeight,.1,100);cam.position.set(0,2.1,6.5);cam.lookAt(0,1,0);
- const ren=new THREE.WebGLRenderer({antialias:true});ren.setSize(innerWidth,innerHeight);document.body.appendChild(ren.domElement);
- onresize=()=>{cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();ren.setSize(innerWidth,innerHeight)};
- const dl=new THREE.DirectionalLight(0xffffff,1.5);dl.position.set(4,10,6);const grid=new THREE.GridHelper(20,20,0x555588,0x25253d);sc.add(dl,new THREE.AmbientLight(0x8080a0,1.2),grid);
- const loader=THREE.GLTFLoader?new THREE.GLTFLoader():null;
- if(loader){
-  loader.load('map.glb?v='+Date.now(),gltf=>{
-   const stage=gltf.scene;
-   const box=new THREE.Box3().setFromObject(stage);
-   const size=box.getSize(new THREE.Vector3());
-   const scale=30/Math.max(size.x,size.z);
-   stage.scale.setScalar(scale);stage.updateMatrixWorld(true);
-   const floor=stage.getObjectByName('Ground_Base_0');
-   if(floor){const bounds=new THREE.Box3().setFromObject(floor);stage.position.y=-bounds.max.y}
-   sc.add(stage);sc.remove(grid);document.getElementById('stage').innerText='Stage: Loaded (map.glb)';
-  },undefined,err=>{document.getElementById('stage').innerText='Stage Err: '+(err?.message||'map.glb not found');});
- }
- const p1Root=new THREE.Group();p1Root.position.set(-1.3,0,0);sc.add(p1Root);
- const hbM=new THREE.MeshBasicMaterial({color:0xff2a55,wireframe:true,visible:false}),hbB=new THREE.Mesh(new THREE.BoxGeometry(1,1,1),hbM);p1Root.add(hbB);
- let p1Rig=boxRig({s:0xe8b88a,t:0xe8b88a,p:0xf8f9fa,b:0x111111,g:0xd90429});p1Root.add(p1Rig.g);
- let mixer=null,clips=[],bones={},idleAction=null,attackActions=[],gltfAttackActions=[],fbxAttackActions=[],attackAction=null,animationState='IDLE';
- if(loader){
-  loader.load('fighter.glb?v='+Date.now(),gltf=>{
-   p1Root.remove(p1Rig.g);const m=gltf.scene;
-   const box=new THREE.Box3().setFromObject(m),sz=box.getSize(new THREE.Vector3());
-   const scale=1.85/Math.max(sz.y,.01);m.scale.setScalar(scale);m.position.y=-box.min.y*scale;m.rotation.y=Math.PI/2;
-   m.traverse(o=>{if(o.isBone)bones[o.name]=o});
-   p1Root.add(m);p1Rig={g:m,isBox:false};
-   mixer=new THREE.AnimationMixer(m);clips=gltf.animations||[];
-   const locomotionClip=clips.find(clip=>clip.name==='harpy_body.nx3Action');
-   if(!locomotionClip||!locomotionClip.tracks.length)throw new Error('Required locomotion clip harpy_body.nx3Action is missing or empty');
-   idleAction=mixer.clipAction(locomotionClip);idleAction.setLoop(THREE.LoopRepeat,Infinity);idleAction.play();
-   debugState.status='GLB Loaded';
-   debugState.clips='GLB animation clips:\n'+(clips.length?clips.map(clip=>clip.name).join('\n'):'(none)')+'\nFBX animation clips: loading...';
-   debugState.bones='GLB bones:\n'+(Object.keys(bones).length?Object.keys(bones).join('\n'):'(none)');
-   updateDebug();
-   mixer.addEventListener('finished',e=>{if(e.action===attackAction)finishAttack()});
-   const attackClips=moves.map((move,i)=>makeAttackClip(move,bones,i));
-   attackActions=attackClips.map(clip=>mixer.clipAction(clip));
-   const normalizeName=value=>String(value||'').toLowerCase().replace(/[^a-z0-9]/g,'');
-   gltfAttackActions=moves.map(move=>{
-    const keys=[move.id,move.name,move.notation].map(normalizeName).filter(key=>key.length>1);
-    const clip=clips.find(candidate=>{
-     const name=normalizeName(candidate.name);
-     return !/idle|locomotion|harpybody/.test(name)&&keys.some(key=>name===key||name.endsWith(key));
-    });
-    return clip?mixer.clipAction(clip):null;
-   });
-   loadJinAnimations=()=>{
-    if(!THREE.FBXLoader)return;
-    const manager=new THREE.LoadingManager();
-    const transparentTexture='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
-    manager.setURLModifier(url=>/\.fbx(?:[?#]|$)/i.test(url)?url:transparentTexture);
-    manager.onError=url=>{
-     debugState.status='FBX Error: Failed to load texture resource '+url;updateDebug();
-    };
-    const fbxLoader=new THREE.FBXLoader(manager);
-    fbxLoader.setResourcePath('');
-    debugState.status='GLB Loaded; loading Jin FBX animations...';updateDebug();
-    const fbxUrl='./jin_moves.fbx?v='+Date.now();
-    fbxLoader.load(fbxUrl,fbx=>{
-     const targetBones=new Set(Object.keys(bones));
-     const retargetTrack=track=>{
-      const dot=track.name.lastIndexOf('.');
-      if(dot<0)return null;
-      const property=track.name.slice(dot+1);
-      let boneName=track.name.slice(0,dot).split(/[|/]/).pop();
-      boneName=boneName.replace(/^(?:mixamorig:?|Armature[|:]?|Bip01_|SK_)+/i,'');
-      if(property==='position'&&!/(?:hips?|pelvis)/i.test(boneName))return null;
-      if(property!=='quaternion'&&property!=='position')return null;
-      if(!targetBones.has(boneName))return null;
-      const copy=track.clone();copy.name=boneName+'.'+property;return copy;
-     };
-     const sourceClips=fbx.animations||[];
-     const fbxClips=sourceClips.map((source,index)=>{
-      const clip=source.clone();
-      clip.tracks=source.tracks.map(retargetTrack).filter(Boolean);
-      clip.name=source.name||'Jin attack '+(index+1);
-      return clip;
-     }).filter(clip=>clip.tracks.length);
-     const normalizeName=value=>String(value||'').toLowerCase().replace(/[^a-z0-9]/g,'');
-     fbxAttackActions=moves.map((move,index)=>{
-      if(!fbxClips.length)return null;
-      const keys=[move.id,move.name,move.notation].map(normalizeName).filter(key=>key.length>1);
-      const matching=fbxClips.find(clip=>{
-       const name=normalizeName(clip.name);
-       return keys.some(key=>name===key||name.includes(key)||key.includes(name));
-      });
-      return mixer.clipAction(matching||fbxClips[index%fbxClips.length]);
-     });
-     debugState.status='GLB Loaded | FBX Loaded: '+sourceClips.length+' clips';
-     debugState.clips='GLB animation clips:\n'+(clips.length?clips.map(clip=>clip.name).join('\n'):'(none)')+'\nJin FBX animation clips:\n'+(sourceClips.length?sourceClips.map(clip=>clip.name).join('\n'):'(none)')+'\nRetargeted clips with matching bones: '+fbxClips.length;
-     updateDebug();
-     console.info('Retargeted Jin FBX animation clips:',fbxClips.map(clip=>clip.name),'to GLB bones:',Array.from(targetBones));
-    },undefined,error=>{
-     const reason=error?.message||error?.target?.statusText||(error?.target?.status?'HTTP '+error.target.status:(error?.type||'Network error')+' loading '+fbxUrl);
-     debugState.status='FBX Error: '+reason;updateDebug();
-     console.error('Failed to load Jin FBX animations',error);
-    });
-   };
-   if(THREE.FBXLoader)loadJinAnimations();
-   console.info('Looping locomotion clip:',locomotionClip.name,'; procedural attack clips:',attackActions.length,'; retargeted rig bones:',Object.keys(bones).length);
-   document.getElementById('mdl').innerText='GLB: Loaded ('+clips.length+' clips)';
-  },undefined,err=>{debugState.status='GLB Error: '+(err?.message||'fighter.glb not found');updateDebug();document.getElementById('mdl').innerText='GLB Err: '+(err?.message||'fighter.glb not found');});
- }else{document.getElementById('mdl').innerText='GLB: Loader missing';document.getElementById('stage').innerText='Stage: Loader missing';}
- const p2=boxRig({s:0xd8a47f,t:0x3c096c,p:0x240046,b:0xffbe0b,g:0x7b2cbf});p2.g.position.set(1.2,0,0);p2.g.rotation.y=Math.PI;sc.add(p2.g);
- let cur=null,fr=0,hit=false,hp=1000,vx=0,vy=0,rt=0,ck=0,attackCleanup=null,attackCleanupTime=0;
- let isAttacking=false,attackMotionActive=false,attackMotionElapsed=0,attackMotionBaseX=0,attackMotionDirection=1;
- const restoreIdleWeight=()=>{if(idleAction){idleAction.stopFading();idleAction.play();idleAction.setEffectiveWeight(1)}};
- const beginAttack=(move,index)=>{
-  if(isAttacking)p1Root.position.x=attackMotionBaseX;
-  const next=fbxAttackActions[index]||gltfAttackActions[index]||attackActions[index]||null;
-  const clipName=next?next.getClip().name:'procedural lunge';
-  debugState.attack='Attack tapped: '+move.notation+' ('+move.name+') | '+clipName;updateDebug();
-  isAttacking=true;attackMotionActive=true;attackMotionElapsed=0;attackMotionBaseX=p1Root.position.x;attackMotionDirection=p2.g.position.x>=p1Root.position.x?1:-1;
-  animationState='ATTACK';
-  cur=move;fr=0;hit=false;hbM.visible=false;hbB.scale.set(move.hb.w,move.hb.h,move.hb.d);hbB.position.set(move.hb.x,move.hb.y,0);
-  const previous=attackAction;
-  if(attackCleanup){attackCleanup.stop();attackCleanup=null}
-  if(idleAction){idleAction.stopFading();idleAction.play();idleAction.setEffectiveWeight(0)}
-  if(next){next.stopFading();next.reset();next.setLoop(THREE.LoopOnce,1);next.clampWhenFinished=true;next.setEffectiveWeight(1);next.setEffectiveTimeScale(1);next.play()}
-  if(previous&&previous!==next){previous.stopFading();previous.fadeOut(.12);attackCleanup=previous;attackCleanupTime=0}
-  attackAction=next;
- };
- const finishAttack=()=>{
-  animationState='IDLE';
-  if(attackAction){
-   attackAction.stopFading();attackAction.stop();attackAction=null;
-  }
-  isAttacking=false;
-  attackMotionActive=false;
-  p1Root.position.x=attackMotionBaseX;
-  attackMotionElapsed=.4;
-  restoreIdleWeight();
-  cur=null;fr=0;hbM.visible=false;
- };
- document.getElementById('rs').onpointerdown=e=>{e.preventDefault();hp=1000;p1Root.position.set(-1.3,0,0);p2.g.position.set(1.2,0,0);rt=0;vx=vy=jumpVelocity=0;jumping=false;if(cur)finishAttack();isAttacking=false;attackMotionActive=false;attackMotionElapsed=0;restoreIdleWeight()};
- document.addEventListener('keydown',e=>{if(e.code==='Space'){e.preventDefault();jump()}});
- let playerVelocityX=0;
- setInterval(()=>{
-  ck++;
-  playerVelocityX=(!cur&&!isAttacking&&dir)?dir*WALK_SPEED*60:0;
-  if(idleAction){
-   if(animationState==='IDLE'){
-    const moving=playerVelocityX!==0,pace=(moving?Math.abs(playerVelocityX)*.12:0)+(jumping?.25:0);
-    idleAction.timeScale=moving||jumping?Math.max(1,Math.min(1.65,1+pace)):1;
-   }
-  }
-  if(mixer)mixer.update(1/60);
-  if(attackCleanup&&(attackCleanupTime+=1/60)>=.12){attackCleanup.stop();attackCleanup=null}
-  let attackPose=0;
-  if(attackMotionActive){
-   attackMotionElapsed=Math.min(.4,attackMotionElapsed+1/60);
-   attackPose=Math.sin(Math.PI*attackMotionElapsed/.4);
-   p1Root.position.x=attackMotionBaseX+attackMotionDirection*.55*attackPose;
-   if(attackMotionElapsed>=.4){attackMotionActive=false;p1Root.position.x=attackMotionBaseX}
-  }
-  if(jumping){p1Root.position.y+=jumpVelocity;jumpVelocity-=.012;if(p1Root.position.y<=0){p1Root.position.y=0;jumpVelocity=0;jumping=false}}
-  if(!cur){
-   if(dir&&!isAttacking)p1Root.position.x=Math.max(-4,Math.min(4,p1Root.position.x+dir*WALK_SPEED));
-   if(p1Rig.isBox){const b=Math.sin(ck*.16)*.03;p1Rig.pel.position.y=.92+b;p1Rig.ch.rotation.set(.1,0,0);p1Rig.lA.rotation.z=1.2;p1Rig.rA.rotation.z=1.0;const s=dir?Math.sin(ck*.3)*.55:.24;p1Rig.lL.rotation.z=s;p1Rig.rL.rotation.z=-s;}
-  }else{
-   fr++;const tot=cur.startup+cur.active+cur.recovery,act=fr>cur.startup&&fr<=cur.startup+cur.active;hbM.visible=act;
-   const e=fr<=cur.startup?(fr/cur.startup)*.3:act?1:Math.max(0,1-(fr-cur.startup-cur.active)/cur.recovery);
-   if(p1Rig.isBox){if(cur.hb.y>1.3){p1Rig.ch.rotation.y=e*.75;p1Rig.lA.rotation.z=1.2+e*.5}else if(cur.hb.y<.5){p1Rig.pel.position.y=.92-e*.2;p1Rig.rL.rotation.z=-.2+e*1.6}else{p1Rig.ch.rotation.y=-e*.8;p1Rig.rA.rotation.z=.6+e*1.9}}
-   if(act&&!hit&&Math.abs((p1Root.position.x+cur.hb.x)-p2.g.position.x)<1.15){hit=true;hp=Math.max(0,hp-cur.dmg);vx=cur.kx;vy=cur.ly;rt=cur.hit}
-   if(fr>=tot&&!attackAction)finishAttack();
-  }
-  if(attackPose>0){
-   const rotateBone=(name,x,y,z)=>{const bone=bones[name];if(bone)bone.quaternion.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(x*attackPose,y*attackPose,z*attackPose)))};
-   rotateBone('Bip001-Spine_04',-.2,0,.12);
-   rotateBone('Bip001-Spine2_06',-.12,.08,0);
-   rotateBone('Bip001-L-UpperArm_09',-.8,0,.18);
-   rotateBone('Bip001-R-UpperArm_022',-.38,0,-.12);
-  }
-  p2.g.position.x=Math.min(4.2,p2.g.position.x+vx);vx*=.85;
-  if(p2.g.position.y>0||vy>0){p2.g.position.y+=vy;vy-=.015;if(p2.g.position.y<=0){p2.g.position.y=0;vy=0}}
-  if(rt>0){rt--;p2.ch.rotation.z=-.45+Math.sin(ck*.5)*.2;p2.lA.rotation.z=-.8;p2.rA.rotation.z=-.6}else{p2.ch.rotation.z=0;p2.lA.rotation.z=1.2;p2.rA.rotation.z=1.0}
-  document.getElementById('st').innerText=cur?cur.notation:(jumping?'Jump':dir>0?'Move Forward':dir<0?'Move Backward':'Idle');
-  document.getElementById('fr').innerText='Frame: '+fr+(hbM.visible?' [HITBOX]':'');
-  document.getElementById('hp').innerText='Dummy HP: '+hp;
-  ren.render(sc,cam);
- },1000/60);
-}
-const addS=u=>new Promise((res,rej)=>{const s=document.createElement('script');s.src=u;s.onload=res;s.onerror=rej;document.head.appendChild(s);});
-const h1='https://'+'cdn'+'.jsdelivr'+'.net'+'/npm/three@0.128.0/';
-addS(h1+'build/three.min.js').then(()=>addS(h1+'examples/js/loaders/GLTFLoader.js').catch(()=>{})).then(()=>{
- start().catch(e=>showErr(e.message));
- addS(h1+'examples/js/loaders/FBXLoader.js').then(()=>{if(loadJinAnimations)loadJinAnimations()}).catch(e=>{
-  debugState.status='FBX Error: FBXLoader unavailable: '+(e?.message||String(e));updateDebug();console.error('FBXLoader unavailable',e);
- });
-}).catch(e=>showErr(e.message));
-</script>
-</body>
-</html>
+  const poses = [
+    ['Bip001-Spine_04', [0, .06, -.12, -.12, .04, 0]],
+    ['Bip001-Spine1_05', [0, -.04, .1, .1, -.03, 0]],
+    ['Bip001-Spine2_06', [0, 0, high ? .14 : low ? -.12 : -.08, high ? .14 : low ? -.12 : -.08, -.03, 0]],
+    ...arm(side, kick ? .65 : 1, kick ? .25 : .48, .18),
+  
